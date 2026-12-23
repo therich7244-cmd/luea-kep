@@ -72,7 +72,7 @@ const GD = {
     c.requestAccessToken();
   }),
   async req(path, o = {}) {
-    let r; try { r = await fetch('https://www.googleapis.com/' + path, { ...o, headers: { Authorization: 'Bearer ' + GD.tok, ...o.headers } }); } catch { throw Error('net'); }
+    let r; try { r = await fetch('https://www.googleapis.com/' + path, { cache: 'no-store', ...o, headers: { Authorization: 'Bearer ' + GD.tok, ...o.headers } }); } catch { throw Error('net'); }
     if (r.status === 401) { GD.tok = null; throw Error('login'); }
     if (!r.ok) { const t = await r.text(); throw Error(r.status === 404 ? 'gone' : /storageQuota/.test(t) ? 'full' : r.status === 403 && /insufficient|PERMISSION|notConfigured|disabled/i.test(t) ? 'setup' : 'busy'); }
     return r;
@@ -80,7 +80,7 @@ const GD = {
   email: async () => (await (await GD.req('drive/v3/about?fields=user(emailAddress)')).json()).user?.emailAddress || '',
   async list() {
     const a = []; let t = '';
-    do { const j = await (await GD.req(`drive/v3/files?spaces=appDataFolder&pageSize=1000&orderBy=createdTime&fields=nextPageToken,files(id,name,md5Checksum)${t && '&pageToken=' + encodeURIComponent(t)}`)).json(); a.push(...j.files); t = j.nextPageToken || ''; } while (t);
+    do { const j = await (await GD.req(`drive/v3/files?spaces=appDataFolder&pageSize=1000&orderBy=createdTime&fields=nextPageToken,files(id,name,md5Checksum,modifiedTime)${t && '&pageToken=' + encodeURIComponent(t)}`)).json(); a.push(...j.files); t = j.nextPageToken || ''; } while (t);
     return a;
   },
   get: async id => new Uint8Array(await (await GD.req(`drive/v3/files/${id}?alt=media`)).arrayBuffer()),
@@ -93,7 +93,7 @@ const GD = {
 };
 
 // ---------- สถานะ ----------
-// SY.rec เก็บใน store meta: { id: 'sync', on, dev, email, seen: { ไฟล์: md5 ที่รวมแล้ว }, hash, last }
+// SY.rec เก็บใน store meta: { id: 'sync', on, dev, email, seen: { ไฟล์: md5 ที่รวมแล้ว }, hash, last, fid: ไฟล์ของเครื่องนี้, md5: ของไฟล์นั้นหลังส่งล่าสุด, peers: { ไฟล์: เครื่องอื่นที่พบ } }
 const SY = {
   rec: null, busy: false, err: '', again: false, t: 0, pending: false,
   on: () => !!SY.rec?.on,
@@ -101,52 +101,69 @@ const SY = {
   save: o => { SY.rec = { ...SY.rec, ...o, id: 'sync' }; return DB.write([{ s: 'meta', id: 'sync', v: SY.rec }]); },
   // เรียกหลังบันทึกทุกครั้ง รอสักครู่เผื่อจดหลายรายการติดกัน
   touch() { if (!SY.on()) return; SY.pending = true; SY.paint(); clearTimeout(SY.t); if (GD.live()) SY.t = setTimeout(() => SY.run(), 2500); },
-  async run() {
+  // full = อ่านไฟล์ของทุกเครื่องใหม่หมด ใช้ตอนผู้ใช้กดเอง
+  async run(full = false) {
     if (!SY.on() || !GD.live()) return false;
     if (SY.busy) { SY.again = true; return false; }
     SY.busy = true; SY.err = ''; SY.paint(); let got = 0, good = false;
-    const job = async () => { got = await SY.once(); good = true; };
+    const job = async () => { got = await SY.once(full); good = true; };
     try { await (navigator.locks ? navigator.locks.request(APP.id + '-sync', job) : job()); } catch (e) { SY.err = e.message || 'busy'; }
     SY.busy = false; SY.paint(); if (ui.route === 'data' && !document.querySelector('dialog[open]')) render();
     if (SY.again) { SY.again = false; SY.touch(); }
     return good ? { got } : false;
   },
-  async once() {
-    let got = 0; const files = await GD.list(), mine = `d-${SY.rec.dev}.gz`, seen = {}, skip = [];
+  async once(full) {
+    let got = 0; const old = SY.rec.peers || {}, peers = {}, files = await GD.list(), mine = `d-${SY.rec.dev}.gz`, seen = {};
     const own = files.filter(f => f.name === mine), pics = new Map(files.filter(f => f.name.startsWith('i-')).map(f => [f.name.slice(2), f.id]));
     for (const f of files) if (/^d-[\w-]+\.gz$/.test(f.name) && f.name !== mine) {
-      if (SY.rec.seen?.[f.id] === f.md5Checksum) { seen[f.id] = f.md5Checksum; continue; }
-      let R; try { const j = JSON.parse(new TextDecoder().decode(fflate.gunzipSync(await GD.get(f.id)))); if (j.app !== APP.id) throw 0; if (j.schema > APP.schema) throw Error('newer'); R = { data: cleanData(j.data), dels: cleanDels(j.dels), meta: { ...cleanMeta(j.meta), mt: Number.isSafeInteger(j.meta?.mt) ? j.meta.mt : 0 } }; } catch (e) { if (e instanceof Error && ['net', 'login', 'busy', 'newer'].includes(e.message)) throw e; skip.push(f.id); continue; } // ไฟล์เสียของเครื่องอื่นไม่ทำให้เครื่องนี้หยุด
+      const at = Date.parse(f.modifiedTime) || 0;
+      if (!full && SY.rec.seen?.[f.id] === f.md5Checksum) { peers[f.id] = { ...old[f.id], at }; seen[f.id] = f.md5Checksum; continue; }
+      let R, who, n; try { const u = await GD.get(f.id), j = JSON.parse(new TextDecoder().decode(u[0] === 31 && u[1] === 139 ? fflate.gunzipSync(u) : u)); who = PEER[j.who] ? j.who : ''; n = j.data?.txns?.length || 0; if (j.app !== APP.id) throw 0; if (j.schema > APP.schema) throw Error('newer'); R = { data: cleanData(j.data), dels: cleanDels(j.dels), meta: { ...cleanMeta(j.meta), mt: Number.isSafeInteger(j.meta?.mt) ? j.meta.mt : 0 } }; } catch (e) { if (e instanceof Error && ['net', 'login', 'busy', 'newer'].includes(e.message)) throw e; peers[f.id] = { ...old[f.id], at, bad: true }; continue; } // ไฟล์เสียของเครื่องอื่นไม่ทำให้เครื่องนี้หยุด
       const ops = mergeOps(R); got += ops.filter(o => o.s === 'txns').length;
       if (ops.length && !await commit(ops, '', { undo: false, merge: true })) throw Error('local');
-      seen[f.id] = f.md5Checksum;
+      seen[f.id] = f.md5Checksum; peers[f.id] = { at, who, n };
     }
     // รูปใบเสร็จ
     for (const x of S.files) if (!pics.has(x.id)) await GD.put(null, 'i-' + x.id, new TextEncoder().encode(x.data));
     for (const t of S.txns) if (t.fileId && !get('files', t.fileId) && pics.has(t.fileId)) { const v = cleanData({ files: [{ id: t.fileId, data: new TextDecoder().decode(await GD.get(pics.get(t.fileId))) }] }).files[0]; if (v) await commit([up('files', v)], '', { undo: false, merge: true }); }
     for (const [id, f] of pics) if (DEL.has('files|' + id) && !get('files', id)) await GD.del(f);
     // ไฟล์ของเครื่องนี้ ส่งเฉพาะเมื่อมีอะไรเปลี่ยน
-    SY.pending = false; const s = JSON.stringify(snapshot()), hash = hashOf(s);
-    if (!own.length || hash !== SY.rec.hash) { try { await GD.put(own[0]?.id, mine, fflate.gzipSync(new TextEncoder().encode(s))); } catch (e) { SY.pending = true; throw e; } }
-    for (const f of own.slice(1)) await GD.del(f.id);
-    await SY.save({ seen, hash, last: Date.now() });
+    SY.pending = false; const s = JSON.stringify({ ...snapshot(), who: thisPeer() }), hash = hashOf(s);
+    // รายชื่อไฟล์จาก Drive อาจมาช้ากว่าของจริง จึงจำไฟล์ของตัวเองไว้ใน rec.fid และเทียบ md5 กับที่ส่งไป ถ้าไม่ตรงให้ส่งซ้ำ
+    let { fid, md5 } = SY.rec; if (!fid) fid = own[0]?.id; const now = own.find(f => f.id === fid);
+    if (!now || now.md5Checksum !== md5 || hash !== SY.rec.hash) {
+      try {
+        const gz = fflate.gzipSync(new TextEncoder().encode(s), { mtime: 0 }); let r;
+        try { r = await GD.put(fid, mine, gz); } catch (e) { if (e.message !== 'gone') throw e; r = await GD.put(null, mine, gz); }
+        fid = r.id; md5 = r.md5Checksum;
+      } catch (e) { SY.pending = true; throw e; }
+    }
+    await SY.save({ seen, hash, fid, md5, peers, last: Date.now() });
+    for (const f of own) if (f.id !== fid) await GD.del(f.id); // ไฟล์ซ้ำของเครื่องนี้ ลบหลังไฟล์หลักมีข้อมูลล่าสุดแล้วเท่านั้น
     return got;
   },
   // แตะปุ่มซิงก์: ขอสิทธิ์จาก Google ก่อนถ้าหมดเวลา
   async tap() {
-    if (SY.busy) return;
+    if (SY.busy) return toast('กำลังซิงก์อยู่ รอสักครู่');
     try { if (!GD.live()) { if (!self.google?.accounts) { await GD.load(); } await GD.login(SY.rec?.email); if (!await SY.sameUser()) return; } } catch (e) { return SY.fail(e.message); }
-    const r = await SY.run(); if (r) toast(r.got ? `ซิงก์แล้ว รับ ${nf0.format(r.got)} รายการจากเครื่องอื่น` : 'ซิงก์แล้ว ข้อมูลตรงกันทุกเครื่อง'); else SY.fail(SY.err);
+    const r = await SY.run(true); if (r) SY.told(r.got, 'ซิงก์แล้ว'); else SY.fail(SY.err);
+  },
+  // บอกเฉพาะสิ่งที่รู้จริง: ได้กี่รายการ พบเครื่องอื่นหรือไม่ และมีไฟล์ที่อ่านไม่ได้หรือไม่
+  told(got, head) {
+    const p = Object.values(SY.rec?.peers || {});
+    if (p.some(x => x.bad)) return toast(`${head} แต่อ่านข้อมูลจากอีกเครื่องไม่ได้ เปิดแอพที่เครื่องนั้นแล้วกดซิงก์อีกครั้ง`, { bad: true });
+    toast(got ? `${head} รับ ${nf0.format(got)} รายการจากเครื่องอื่น` : p.length ? `${head} ไม่มีรายการใหม่จากเครื่องอื่น` : `${head} ยังไม่พบเครื่องอื่นในบัญชีนี้`);
   },
   async sameUser() {
     const email = await GD.email(); if (!SY.rec?.email || SY.rec.email === email) { if (SY.on() && SY.rec.email !== email) await SY.save({ email }); return email || true; }
-    if (await ask('คนละบัญชี Google', `เครื่องนี้ซิงก์กับ ${esc(SY.rec.email)} อยู่ แต่คุณเลือก ${esc(email)} ถ้าไปต่อ ข้อมูลในเครื่องนี้จะไปรวมกับบัญชีใหม่`, [{ label: 'เลือกบัญชีใหม่อีกครั้ง', v: 0, cls: ' ' }, { label: 'ใช้บัญชีนี้', v: 1 }])) { await SY.save({ email, seen: {}, hash: '' }); return true; }
+    if (await ask('คนละบัญชี Google', `เครื่องนี้ซิงก์กับ ${esc(SY.rec.email)} อยู่ แต่คุณเลือก ${esc(email)} ถ้าไปต่อ ข้อมูลในเครื่องนี้จะไปรวมกับบัญชีใหม่`, [{ label: 'เลือกบัญชีใหม่อีกครั้ง', v: 0, cls: ' ' }, { label: 'ใช้บัญชีนี้', v: 1 }])) { await SY.save({ email, seen: {}, hash: '', fid: null, md5: null, peers: {} }); return true; }
     GD.tok = null; SY.paint(); return false;
   },
   fail(m) { const t = SY_ERR[m]; if (t) toast(t, { bad: true }); },
   paint() {
     const b = $('#sync-b'); if (!b) return; const s = SY.state(); b.hidden = s === 'off'; const [i, l] = SY_UI[s] || SY_UI.ok;
     b.innerHTML = icon(i); b.className = 'ib sy-' + s; b.setAttribute('aria-label', l); b.title = l;
+    const bar = $('#sync-bar'); if (bar) bar.hidden = s !== 'tap';
     const p = $('.priv span'); if (p) p.textContent = SY.on() ? 'ข้อมูลอยู่ในเครื่องนี้และ Google Drive ของคุณ' : 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น';
   },
 };
@@ -156,11 +173,20 @@ const SY_ERR = {
   full: 'พื้นที่ Google Drive เต็ม จึงยังส่งขึ้นไม่ได้ ข้อมูลในเครื่องยังอยู่ครบ', setup: 'เจ้าของเว็บยังไม่ได้เปิด Google Drive API ให้แอพนี้', newer: 'อีกเครื่องใช้แอพรุ่นใหม่กว่า อัปเดตแอพเครื่องนี้ก่อนแล้วซิงก์อีกครั้ง',
   popup: 'เบราว์เซอร์ปิดกั้นหน้าต่างของ Google อนุญาตป๊อปอัปแล้วลองอีกครั้ง', scope: 'ยังไม่ได้อนุญาตให้เก็บข้อมูลใน Google Drive ติ๊กช่องอนุญาตแล้วลองอีกครั้ง', denied: 'Google ไม่อนุญาตการเชื่อมต่อ', local: 'บันทึกข้อมูลที่ได้จากเครื่องอื่นไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ',
 };
+// แถบเตือนหลังเปิดแอพใหม่: ยังไม่เห็นของเครื่องอื่นจนกว่าจะแตะซิงก์ เพราะ Google ให้สิทธิ์เป็นครั้งๆ
+const syncBar = () => `<div class="note-bar" id="sync-bar"${SY.state() === 'tap' ? '' : ' hidden'}>${icon('cloud-upload')}<span>ยังไม่ได้ซิงก์ตั้งแต่เปิดแอพ รายการจากเครื่องอื่นอาจยังไม่ขึ้น</span><button data-act="syncNow">ซิงก์ตอนนี้</button></div>`;
+const PEER = { android: 'มือถือ Android', iphone: 'iPhone', ipad: 'iPad', windows: 'คอม Windows', mac: 'Mac', linux: 'คอม Linux' };
+const thisPeer = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iphone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'ipad' : /Android/.test(u) ? 'android' : /Windows/.test(u) ? 'windows' : /Mac/.test(u) ? 'mac' : /Linux|CrOS/.test(u) ? 'linux' : ''; };
+const clock = ms => { const d = new Date(ms); return `${fDate(iso(d))} ${p2(d.getHours())}:${p2(d.getMinutes())} น.`; };
+const peerList = () => {
+  const p = Object.values(SY.rec?.peers || {}).sort((a, b) => b.at - a.at), row = (l, s, c = '') => `<li><b>${l}</b><span class="${c}">${s}</span></li>`; if (!SY.rec?.last) return '';
+  return `<ul class="peers">${row(`เครื่องนี้${PEER[thisPeer()] ? ` (${PEER[thisPeer()]})` : ''}`, `${nf0.format(S.txns.length)} รายการ`)}${p.map(x => row(PEER[x.who] || 'อีกเครื่อง', x.bad ? 'อ่านข้อมูลไม่ได้' : `${x.at ? `ส่งล่าสุด ${clock(x.at)} · ` : ''}${nf0.format(x.n || 0)} รายการ`, x.bad ? 'late' : '')).join('')}</ul>${p.length ? '<p class="mut">จดที่เครื่องไหน ให้เครื่องนั้นซิงก์ก่อน แล้วค่อยซิงก์อีกเครื่อง ถ้าเปิดแอพค้างไว้ทั้งสองเครื่อง รายการจะขึ้นเองภายในราว 1 นาที</p>' : '<p class="mut">ยังไม่พบเครื่องอื่นในบัญชีนี้ ตรวจว่าอีกเครื่องเปิดซิงก์ด้วยอีเมลเดียวกัน แล้วกดซิงก์ที่เครื่องนั้นก่อน</p>'}`;
+};
 const syncCard = () => {
   const on = SY.on(), can = GD.can(), s = SY.state(), last = SY.rec?.last;
   const when = last ? `${fDate(iso(new Date(last)), { year: true })} ${p2(new Date(last).getHours())}:${p2(new Date(last).getMinutes())} น.` : 'ยังไม่เคยซิงก์';
   return card('ซิงก์หลายเครื่อง', on
-    ? `<p>เปิดอยู่ <b class="brk">${esc(SY.rec.email)}</b></p><p class="mut">ซิงก์ล่าสุด ${when}${s === 'tap' ? '<br>Google ให้สิทธิ์ครั้งละประมาณ 1 ชั่วโมง แตะซิงก์เพื่อทำต่อ' : SY.err && SY_ERR[SY.err] ? '<br>' + SY_ERR[SY.err] : ''}</p><div class="btns"><button class="btn pri" data-act="syncNow"${SY.busy ? ' disabled' : ''}>${icon('refresh-cw')}${SY.busy ? 'กำลังซิงก์' : 'ซิงก์ตอนนี้'}</button><button class="btn" data-act="syncOff">เลิกซิงก์</button></div>`
+    ? `<p>เปิดอยู่ <b class="brk">${esc(SY.rec.email)}</b></p><p class="mut">ซิงก์ล่าสุด ${when}${s === 'tap' ? '<br>Google ให้สิทธิ์ครั้งละประมาณ 1 ชั่วโมง แตะซิงก์เพื่อทำต่อ' : SY.err && SY_ERR[SY.err] ? '<br>' + SY_ERR[SY.err] : ''}</p>${peerList()}<div class="btns"><button class="btn pri" data-act="syncNow"${SY.busy ? ' disabled' : ''}>${icon('refresh-cw')}${SY.busy ? 'กำลังซิงก์' : 'ซิงก์ตอนนี้'}</button><button class="btn" data-act="syncOff">เลิกซิงก์</button></div>`
     : `<p>จดสลับกันบนมือถือและคอมได้ โดยเก็บข้อมูลไว้ใน Google Drive ของคุณเอง ไม่เปิดก็ใช้แอพได้ครบเหมือนเดิม</p>${can ? '' : `<p class="shr-n">${inClaude() ? 'นี่คือหน้าตัวอย่าง การซิงก์จะเปิดใช้ได้เมื่อนำแอพขึ้นเว็บและใส่รหัสจาก Google แล้ว' : 'เว็บนี้ยังไม่ได้ตั้งค่าการซิงก์ ใช้ไฟล์สำรองย้ายข้อมูลระหว่างเครื่องได้'}</p>`}<div class="btns"><button class="btn" data-act="syncOn"${can || inClaude() ? '' : ' disabled'}>${icon('cloud')}${can ? 'เปิดซิงก์' : 'ดูวิธีทำงาน'}</button></div>`, { sub: 'ทางเลือก ไม่บังคับ' });
 };
 Object.assign(A, {
@@ -173,7 +199,7 @@ Object.assign(A, {
     GD.load().then(() => { b.disabled = false; }, () => SY.fail('net'));
     b.onclick = async () => {
       b.disabled = true;
-      try { await GD.login(); const email = await GD.email(); await SY.save({ on: true, dev: uid(), email, seen: {}, hash: '', last: null }); d.close(); render(); navigator.storage?.persist?.(); const r = await SY.run(); if (r) toast(r.got ? `เปิดซิงก์แล้ว รับ ${nf0.format(r.got)} รายการจากเครื่องอื่น` : 'เปิดซิงก์แล้ว'); else SY.fail(SY.err); } catch (e) { b.disabled = false; SY.fail(e.message); }
+      try { await GD.login(); const email = await GD.email(); await SY.save({ on: true, dev: uid(), email, seen: {}, hash: '', last: null }); d.close(); render(); navigator.storage?.persist?.(); const r = await SY.run(); if (r) SY.told(r.got, 'เปิดซิงก์แล้ว'); else SY.fail(SY.err); } catch (e) { b.disabled = false; SY.fail(e.message); }
     };
   },
   syncOff: async () => {
@@ -184,6 +210,10 @@ Object.assign(A, {
   },
 });
 addEventListener('online', () => { SY.err = ''; SY.paint(); SY.touch(); }); addEventListener('offline', () => SY.paint());
-document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.on()) { SY.paint(); if (GD.live()) SY.run(); } });
-// เปิดหน้าค้างไว้: ดึงของเครื่องอื่นทุก 2 นาทีระหว่างที่ยังมีสิทธิ์
-setInterval(() => { if (!document.hidden && SY.on()) { SY.paint(); if (GD.live()) SY.run(); } }, 12e4);
+// กลับมาที่แอพ (สลับแท็บ สลับหน้าต่าง หรือเปิดจอ) ดึงของเครื่องอื่นทันที  ออกจากแอพทั้งที่ยังมีรายการรอส่ง ให้ส่งเลย
+let looked = 0;
+const look = () => { if (document.hidden || !SY.on()) return; SY.paint(); if (GD.live() && Date.now() - looked > 5000) { looked = Date.now(); SY.run(); } };
+addEventListener('focus', look);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); else if (SY.pending && GD.live()) { clearTimeout(SY.t); SY.run(); } });
+// เปิดหน้าค้างไว้: ดึงของเครื่องอื่นทุก 1 นาทีระหว่างที่ยังมีสิทธิ์
+setInterval(() => { if (!document.hidden && SY.on()) { SY.paint(); if (GD.live()) SY.run(); } }, 6e4);
