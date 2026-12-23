@@ -143,6 +143,7 @@ function readTransfer(t, W) {
 const toBase = x => { if (!x.fx) return; x.fx.r = FX.peek(x.fx.c, x.date || today()).r; x.amt = FX.conv(x.fx.a, x.fx.r) || null; };
 // parseLine("ข้าว 50 กาแฟ 65 เงินสด") → [{ type, amt, date, wid, wid2, cid, note, debt, miss }, …]
 function parseLine(text, { one = false } = {}) {
+  if (!/[\d๐-๙]/.test(text)) text = spokenNums(text); // ไม่มีตัวเลขเลย เช่น “กาแฟหกสิบห้าบาท”
   const refs = [], src = ' ' + thaiDigits(text).replace(/[\uE000-\uF8FF]/g, '').replace(/−/g, '-').replace(/\s+/g, ' ').replace(CUR_PRE(), '$1$3 $2').replace(CUR_DIV(), '$1÷$3$2').trim() + ' ';
   const items = splitItems(markWallets(markDates(src, refs), refs), one).map(({ text: seg, a }) => {
     const R = [...seg.matchAll(MARK)].map(m => refs[m[0].charCodeAt(0) - 0xE100]), W = R.filter(r => r.k === 'wal'), plus = !!a?.plus || /^\s*\+/.test(seg);

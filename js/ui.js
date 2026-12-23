@@ -113,9 +113,10 @@ function txForm(init = {}) {
   const save = () => { if (!f.id) store.set('draft', { f: { ...f, photo: null }, at: Date.now() }); };
   const d = sheet({
     title: f.id ? 'แก้ไขรายการ' : 'จดรายการ', cls: 'tx', onClose: () => store.set('draft', null),
-    head: f.id ? `<button class="ib" id="tx-dup" aria-label="ทำสำเนา" title="ทำสำเนา">${icon('copy')}</button><button class="ib" id="tx-del" aria-label="ลบรายการ" title="ลบรายการ">${icon('trash-2')}</button>` : '',
+    head: !f.id ? (f.debtId ? '' : micBtn('tx-mic')) : `<button class="ib" id="tx-dup" aria-label="ทำสำเนา" title="ทำสำเนา">${icon('copy')}</button><button class="ib" id="tx-del" aria-label="ลบรายการ" title="ลบรายการ">${icon('trash-2')}</button>`,
     body: `<div id="tx-type"></div>
       <div class="big" data-t=""><button type="button" id="tx-cur"></button><input id="tx-amt" aria-label="จำนวนเงิน" autocomplete="off" placeholder="0" ${touch ? 'inputmode="none"' : 'inputmode="decimal"'}><output id="tx-eq"></output></div>
+      <div id="tx-top" class="tops" role="group" aria-label="รายการที่ใช้บ่อย" hidden></div>
       <div id="tx-fx" hidden></div><div id="tx-pad" class="pad-k" hidden>${['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '.', '0', '⌫', '+'].map(k => `<button type="button" data-k="${k}"${k === '⌫' ? ' aria-label="ลบตัวเลข"' : ''}>${k === '⌫' ? icon('delete') : k}</button>`).join('')}</div>
       <div id="tx-cats"></div>
       <label class="note"><span class="sr">บันทึก</span>${icon('pencil')}<input id="tx-note" maxlength="500" list="tx-notes" autocomplete="off" placeholder="บันทึก เช่น ข้าวมันไก่ #ทริปเชียงใหม่"></label><datalist id="tx-notes"></datalist>
@@ -169,7 +170,18 @@ function txForm(init = {}) {
     $('[data-rmph]', d)?.addEventListener('click', () => { photo = null; f.fileId = null; drawPhoto(); }); $('[data-see]', d)?.addEventListener('click', () => sheet({ title: 'รูปใบเสร็จ', cls: 'photo', body: `<img alt="รูปใบเสร็จ" src="${photo}">` }));
     $('#tx-file', d)?.addEventListener('change', async e => { try { photo = await shrinkImage(e.target.files[0]); f.fileId = null; drawPhoto(); } catch { toast('เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ JPG หรือ PNG', { bad: true }); } });
   };
-  const drawAll = () => { drawType(); drawCats(); drawMeta(); drawFx(); const s = $('#tx-split', d); if (s) s.hidden = f.type === 'transfer'; };
+  // ใช้บ่อย: แตะแล้วได้บันทึก หมวด กระเป๋า และยอดถ้าจดยอดเดิมเป็นประจำ
+  let topAmt = '';
+  const drawTop = () => {
+    const el = $('#tx-top', d), l = f.id || f.debtId || f.parts || f.type === 'transfer' || !topN() ? [] : topList(f.type); el.hidden = !l.length;
+    el.innerHTML = l.map((x, i) => `<button type="button" class="chip" data-i="${i}" aria-pressed="${f.cid === x.t.cid && f.note.trim().toLowerCase() === x.t.note.trim().toLowerCase() && !!f.cid}">${bubble(get('cats', x.t.cid), 's')}${esc(x.label.slice(0, 24))}${x.amt && !f.cur ? ` <b>${num(x.amt)}</b>` : ''}</button>`).join('');
+    $$('button', el).forEach(b => b.onclick = () => {
+      const x = l[+b.dataset.i], left = el.scrollLeft; f.note = note.value = x.t.note; f.cid = x.t.cid; touched = true; if (!walOf(x.t.wid).off) f.wid = x.t.wid;
+      if (!f.cur && (!amt.value || amt.value === topAmt)) { topAmt = x.amt ? num(x.amt).replace(/,/g, '') : ''; amt.value = f.x = topAmt; f.fxb = null; eq(); }
+      save(); drawAll(); el.scrollLeft = left; amt.focus(); if (!touch) amt.select();
+    });
+  };
+  const drawAll = () => { drawTop(); drawType(); drawCats(); drawMeta(); drawFx(); const s = $('#tx-split', d); if (s) s.hidden = f.type === 'transfer'; };
   const guess = () => { if (touched || f.type === 'transfer') return; const g = guessCat(f.note, f.type); f.cid = g?.id || null; };
   amt.value = f.x; note.value = f.note; eq(); drawAll(); drawPhoto(); wantRate(); $('#tx-split', d)?.addEventListener('click', split);
   $('#tx-notes', d).innerHTML = [...new Set(sorted().slice(0, 600).map(t => t.note).filter(Boolean))].slice(0, 60).map(n => `<option value="${esc(n)}">`).join('');
@@ -202,6 +214,7 @@ function txForm(init = {}) {
   $('#tx-ok', d).onclick = () => ok(false); $('#tx-more', d)?.addEventListener('click', () => ok(true));
   d.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target === amt || e.target === note)) { e.preventDefault(); ok(false); } });
   $('#tx-del', d)?.addEventListener('click', () => { d.close(); delTx([f.id]); });
+  $('#tx-mic', d)?.addEventListener('click', () => voiceTo(() => $('#tx-mic', d), () => note, t => { const { miss, debt, ...r } = parseLine(t, { one: true })[0] || {}; if (!r.amt && !r.note) return; if (debt || r.type === 'transfer' && !r.wid2) { note.value = f.note = t; return note.oninput(); } const wid = r.wid || f.wid; d.close(); txForm({ ...r, wid, x: r.amt ? num(r.amt).replace(/,/g, '') : '' }); }));
   $('#tx-dup', d)?.addEventListener('click', () => { d.close(); txForm({ ...old, id: undefined, fileId: null, recurId: null, date: today(), x: num(old.amt).replace(/,/g, '') }); });
   amt.focus();
 }

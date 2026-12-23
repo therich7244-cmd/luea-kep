@@ -53,15 +53,30 @@ function spendCard() {
 }
 A.keep = () => formSheet({ title: 'อยากให้เหลือเก็บเดือนละ', body: amtField('amt', S.meta.keep || 0, 'จำนวนเงิน') + '<p class="hint">แอพจะหักยอดนี้ออกก่อนบอกว่าใช้ได้วันละเท่าไร ใส่ 0 ถ้าไม่ต้องการ</p>', onSave: d => { const raw = val(d, 'amt').trim(), v = raw ? parseAmount(raw) : 0; if (v == null || v < 0) return bad(d, 'amt', 'จำนวนเงินไม่ถูกต้อง'); return setMeta({ keep: v }, 'บันทึกแล้ว'); } });
 
-// ---------- จดซ้ำแตะเดียว ----------
-// รายการที่ข้อความ ยอด กระเป๋า และหมวดเหมือนกัน 3 ครั้งขึ้นไปใน 60 วัน
-const repeats = () => cached('repeats', () => {
-  const from = addDays(today(), -60), m = new Map();
-  for (const t of sorted()) { if (t.date < from) break; if (t.type === 'transfer' || !t.note || t.debtId || t.recurId || t.fx || t.grp || t.impId || walOf(t.wid).off) continue; const k = [t.type, t.note, t.amt, t.wid, t.cid].join('|'), e = m.get(k); e ? e.n++ : m.set(k, { t, n: 1 }); }
-  return [...m.values()].filter(e => e.n >= 3).sort((a, b) => b.n - a.n).slice(0, 5).map(e => e.t);
+// ---------- รายการที่ใช้บ่อย ----------
+// นับตามบันทึกและหมวด ครั้งล่าสุดมีน้ำหนักมากกว่า (ลดครึ่งทุก 45 วัน) ถ้าไม่มีบันทึกใช้ชื่อหมวดแทน
+// amt = ยอดที่ใส่ให้ได้เลย เมื่อเกินครึ่งของครั้งที่จดเป็นยอดเดียวกัน  same = จดยอดนั้นตั้งแต่ 3 ครั้ง แตะเดียวบันทึกได้
+const TOPS = [0, 5, 8, 10], topN = () => TOPS.includes(S.meta.top) ? S.meta.top : 8;
+const tops = type => cached('tops' + type, () => {
+  const T = today(), m = new Map();
+  for (const t of sorted()) {
+    if (t.date > T) continue; if (diffDays(t.date, T) > 365) break; const c = get('cats', t.cid); if (t.type !== type || !c || c.off || t.debtId || t.recurId || t.fx || t.grp || t.noReport) continue;
+    const k = t.cid + '|' + t.note.toLowerCase().trim(); let e = m.get(k); if (!e) m.set(k, e = { t, n: 0, w: 0, a: new Map() }); e.n++; e.w += .5 ** (diffDays(t.date, T) / 45); e.a.set(t.amt, (e.a.get(t.amt) || 0) + 1);
+  }
+  return [...m.values()].filter(e => e.n > 1).sort((a, b) => b.w - a.w).slice(0, 10).map(({ t, n, a }) => { const [amt, k] = [...a].sort((x, y) => y[1] - x[1])[0]; return { t, amt: k > 1 && k * 2 > n ? amt : 0, same: k >= 3 && k * 2 > n && !walOf(t.wid).off, label: t.note || get('cats', t.cid).name }; });
 });
-const repeatBar = () => { const l = repeats(); return l.length ? `<div class="quick-p again"><small>จดซ้ำ</small>${l.map(t => `<button data-act="again" data-id="${esc(t.id)}" aria-label="จด ${esc(t.note)} ${num(t.amt)} อีกครั้ง">${icon('plus')}${esc(t.note.slice(0, 24))} ${num(t.amt)}</button>`).join('')}</div>` : ''; };
-A.again = el => { const t = get('txns', el.dataset.id), now = Date.now(); if (t) return commit([up('txns', { id: uid(), type: t.type, amt: t.amt, date: today(), wid: t.wid, wid2: null, cid: t.cid, note: t.note, noReport: !!t.noReport, fileId: null, created: now, updated: now })], `จดแล้ว ${t.note} ${money(t.amt, { raw: true })}`); };
+const topList = type => tops(type).slice(0, topN());
+const repeatBar = () => {
+  const l = topN() ? [...topList('expense'), ...topList('income').filter(x => x.t.note).slice(0, 2)].slice(0, topN()) : [];
+  return l.length ? `<div class="quick-p again"><small>ใช้บ่อย</small>${l.map(x => `<button data-act="again" data-id="${esc(x.t.id)}"${x.same ? ` data-amt="${x.amt}"` : ''} aria-label="${x.same ? `จด ${esc(x.label)} ${num(x.amt)} ทันที` : `จด ${esc(x.label)} แล้วใส่จำนวนเงิน`}">${x.same ? icon('plus') : bubble(get('cats', x.t.cid), 's')}${esc(x.label.slice(0, 24))}${x.same ? ' ' + num(x.amt) : ''}</button>`).join('')}</div>` : '';
+};
+// ยอดเดิมทุกครั้ง: บันทึกเลย (เลิกทำได้)  ยอดไม่แน่นอน: เปิดหน้าจดที่เลือกหมวดกับบันทึกไว้แล้ว เหลือแค่ใส่ตัวเลข
+A.again = el => {
+  const t = get('txns', el.dataset.id), now = Date.now(), amt = +el.dataset.amt; if (!t) return;
+  if (!amt) return txForm({ type: t.type, cid: t.cid, note: t.note, wid: walOf(t.wid).off ? lastWallet() : t.wid });
+  return commit([up('txns', { id: uid(), type: t.type, amt, date: today(), wid: t.wid, wid2: null, cid: t.cid, note: t.note, noReport: !!t.noReport, fileId: null, created: now, updated: now })], `จดแล้ว ${t.note || get('cats', t.cid)?.name || ''} ${money(amt, { raw: true })}`);
+};
+C.top = v => setMeta({ top: +v });
 
 // ---------- แยกบิลหนึ่งใบเป็นหลายหมวด ----------
 // คืน [{ cid, a }] ผลรวมเท่ากับ total เสมอ หรือ null เมื่อยกเลิก
