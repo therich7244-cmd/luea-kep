@@ -117,20 +117,29 @@ function guessMap(rows) {
   return { at, map, order };
 }
 // แปลงแถวเป็นรายการ ยังไม่บันทึก คืนผลสำหรับหน้าพรีวิว
-function planImport(rows, { at, map, order }, walletId) {
-  const out = { ok: [], dup: [], bad: [], cats: new Map(), wals: new Map(), ops: [], fx: new Map() }, imp = uid(), norm = s => String(s ?? '').trim().toLowerCase();
+function planImport(rows, { at, map, order, names = {}, wals = {} }, walletId) {
+  const out = { names: new Map(), wnames: new Map(), noSign: false, debts: 0, ok: [], dup: [], bad: [], cats: new Map(), wals: new Map(), ops: [], fx: new Map() }, imp = uid(), norm = s => String(s ?? '').trim().toLowerCase();
   const cget = (r, k) => map[k] == null || map[k] < 0 ? '' : r[map[k]] ?? '';
   const txt = (r, k) => String(cget(r, k)).trim().replace(/^'(?=[=+\-@])/, '').slice(0, 500);
   const wal = name => {
-    if (!name) return walletId; const w = S.wallets.find(x => norm(x.name) === norm(name)); if (w) return w.id;
+    if (!name) return walletId; const k = norm(name); let e = out.wnames.get(k);
+    if (!e) { const w = S.wallets.find(x => norm(x.name) === k), a = w ? null : aliasWallet(name), def = w?.id || a?.id || 'new'; e = { k, name, how: w ? 'same' : a ? 'alias' : 'new', def, to: wals[k] && (wals[k] === 'new' || get('wallets', wals[k])) ? wals[k] : def, n: 0 }; out.wnames.set(k, e); }
+    e.n++; if (e.to !== 'new') return e.to;
     if (!out.wals.has(norm(name))) out.wals.set(norm(name), { id: uid(), name: name.slice(0, 60), kind: 'bank', icon: 'wallet', color: out.wals.size % 8, init: 0, inTotal: true, order: S.wallets.length + out.wals.size });
     return out.wals.get(norm(name)).id;
   };
-  const cat = (name, type, note) => {
-    if (!name) return guessCat(note, type)?.id || (type === 'income' ? 'otherin' : 'other'); const c = S.cats.find(x => x.type === type && norm(x.name) === norm(name)); if (c) return c.id;
-    const k = type + norm(name); if (!out.cats.has(k)) out.cats.set(k, { id: uid(), name: name.slice(0, 60), type, icon: guessIcon(name, type), color: out.cats.size % 8, kw: '', parent: null, order: 100 + out.cats.size });
+  const guessed = new Map(), guess = (note, type) => { const k = type + norm(note); if (!guessed.has(k)) guessed.set(k, guessCat(note, type)?.id || (type === 'income' ? 'otherin' : 'other')); return guessed.get(k); };
+  // ชื่อหมวดในไฟล์: ตรงกับในแอพ > ที่ผู้ใช้เลือก (names) > ชื่อที่รู้จัก (js/mapcat.js) > สร้างใหม่
+  const cat = (name, type, t) => {
+    if (!name) { t.auto = true; return guess(t.note, type); } t.srcCat = name; const k = type + norm(name); let e = out.names.get(k);
+    if (!e) { const c = S.cats.find(x => x.type === type && norm(x.name) === norm(name)), a = c ? null : aliasCat(name, type), def = c?.id || a?.id || 'new', to = names[k] && (names[k] === 'new' || get('cats', names[k])) ? names[k] : def; e = { k, name, type, how: c ? 'same' : a ? 'alias' : 'new', def, to, sub: !!a?.sub, n: 0 }; out.names.set(k, e); }
+    e.n++; if (e.sub && e.to === e.def && !t.note) { t.note = name; t.blank = true; }
+    if (e.to !== 'new') { if (/^(uncategorized|ไม่มีหมวดหมู่|ไม่ได้จัดหมวดหมู่)$/i.test(name) && e.to === e.def && t.note) { t.auto = true; return guess(t.note, type); } return e.to; }
+    if (!out.cats.has(k)) out.cats.set(k, { id: uid(), name: name.slice(0, 60), type, icon: guessIcon(name, type), color: out.cats.size % 8, kw: '', parent: null, order: 100 + out.cats.size });
     return out.cats.get(k).id;
   };
+  // ไม่มีคอลัมน์ประเภท: ดูจากเครื่องหมายลบ ถ้าทั้งไฟล์ไม่มียอดติดลบเลย ให้ดูจากชื่อหมวด
+  const signed = map.type == null && rows.slice(at + 1).some(x => (parseAmount(cget(x, 'amt')) || 0) < 0); out.noSign = map.type == null && map.amt != null && !signed;
   const key = t => [t.date, t.type, t.amt, norm(t.note), t.wid].join('|'), seen = new Map();
   for (const t of S.txns) seen.set(key(t), (seen.get(key(t)) || 0) + 1);
   rows.slice(at + 1).forEach((r, i) => {
@@ -143,18 +152,25 @@ function planImport(rows, { at, map, order }, walletId) {
     const cv = txt(r, 'cur'), cc = cv ? FX.code(cv) : null; let fx = null; if (cv && !cc) return out.bad.push({ line, why: `ไม่รู้จักสกุลเงิน ${cv.slice(0, 12)}`, r });
     if (cc && cc !== FX.base()) { const o = Math.abs(parseAmount(cget(r, 'fxa')) || 0); if (o) fx = { c: cc, a: o, r: +(Math.abs(raw) / o).toPrecision(8) }; else { const q = FX.peek(cc, date); fx = { c: cc, a: Math.abs(raw), r: q.r }; raw = Math.sign(raw) * Math.max(1, FX.conv(fx.a, q.r)); out.fx.set(cc, q); } }
     if (/โอน|transfer/i.test(ty) && txt(r, 'to')) type = 'transfer';
-    else type ||= /รายรับ|income|^รับ|credit/i.test(ty) ? 'income' : /รายจ่าย|expense|^จ่าย|debit/i.test(ty) ? 'expense' : raw < 0 ? 'expense' : map.type == null && rows.slice(at + 1).some(x => (parseAmount(cget(x, 'amt')) || 0) < 0) ? 'income' : 'expense';
+    else type ||= /รายรับ|income|^รับ|credit/i.test(ty) ? 'income' : /รายจ่าย|expense|^จ่าย|debit/i.test(ty) ? 'expense' : raw < 0 ? 'expense' : signed || (out.noSign && isIncomeName(cn)) ? 'income' : 'expense';
     const t = { id: uid(), type, amt: Math.abs(raw), date, wid: wal(txt(r, 'wal')), wid2: null, cid: null, note: txt(r, 'note'), ...(fx ? { fx } : {}), impId: imp, created: Date.now() - i, updated: Date.now() };
-    if (type === 'transfer') t.wid2 = wal(txt(r, 'to')); else t.cid = cat(cn, type, t.note);
-    if (/^(ใช่|true|yes|1|y)$/i.test(txt(r, 'ex')) || (type !== 'transfer' && /transfer|^โอน/i.test(cn))) t.noReport = true;
-    const k = key(t), left = seen.get(k) || 0; if (left) { seen.set(k, left - 1); out.dup.push(t); } else out.ok.push(t);
+    if (type === 'transfer') t.wid2 = wal(txt(r, 'to')); else t.cid = cat(cn, type, t);
+    if (/^(ใช่|true|yes|1|y)$/i.test(txt(r, 'ex')) || (type !== 'transfer' && /transfer|^โอน/i.test(cn))) t.noReport = true; else if (type !== 'transfer' && isDebtName(cn)) { t.noReport = true; out.debts++; }
+    const k0 = key(t), k = !seen.get(k0) && t.blank ? key({ ...t, note: '' }) : k0, left = seen.get(k) || 0; if (left) { seen.set(k, left - 1); out.dup.push(t); } else out.ok.push(t);
   });
   return out;
 }
 const guessIcon = (name, type) => guessCat(name, type)?.icon || (type === 'income' ? 'coins' : 'tag');
-const importOps = (plan, withDup) => {
-  const tx = [...plan.ok, ...(withDup ? plan.dup : [])], cs = new Set(tx.map(t => t.cid)), ws = new Set(tx.flatMap(t => [t.wid, t.wid2]));
-  return [...[...plan.cats.values()].filter(c => cs.has(c.id)).map(c => up('cats', c)), ...[...plan.wals.values()].filter(w => ws.has(w.id)).map(w => up('wallets', w)), ...tx.map(t => up('txns', t))];
+// กระเป๋าที่มีอยู่แล้วและยอดวันนี้จะเปลี่ยนเพราะรายการที่นำเข้า: [{ w, d: ผลต่าง }]
+const walletShift = tx => {
+  const m = new Map(), T = today(), add = (id, a) => { if (get('wallets', id)) m.set(id, (m.get(id) || 0) + a); };
+  for (const t of tx) if (t.date <= T) { add(t.wid, t.type === 'income' ? t.amt : -t.amt); if (t.type === 'transfer') add(t.wid2, t.amt); }
+  return [...m].filter(x => x[1]).map(([id, d]) => ({ w: get('wallets', id), d }));
+};
+// hold = ปรับยอดตั้งต้นให้ยอดวันนี้ของกระเป๋าเดิมเท่าเดิม  fix: รหัสรายการ → หมวดที่ผู้ใช้เลือกแทนหมวดเดิม
+const importOps = (plan, withDup, fix = new Map(), hold = false) => {
+  const tx = [...plan.ok, ...(withDup ? plan.dup : [])].map(({ srcCat, blank, auto, ...t }) => fix.has(t.id) ? { ...t, cid: fix.get(t.id) } : t), cs = new Set(tx.map(t => t.cid)), ws = new Set(tx.flatMap(t => [t.wid, t.wid2]));
+  return [...[...plan.cats.values()].filter(c => cs.has(c.id)).map(c => up('cats', c)), ...[...plan.wals.values()].filter(w => ws.has(w.id)).map(w => up('wallets', w)), ...(hold ? walletShift(tx).map(({ w, d }) => up('wallets', { ...w, init: w.init - d })) : []), ...tx.map(t => up('txns', t))];
 };
 
 // ---------- ไฟล์สำรองทั้งระบบ ----------
