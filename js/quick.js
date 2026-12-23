@@ -136,7 +136,7 @@ function readTransfer(t, W) {
   if (/^((ออม|เก็บ|หยอด)(เงิน|กระปุก)?)?$/.test(t) && (one ? one.kind === 'saving' : t)) { const s = one || kindWallet('saving'); return s && r(other(s), s); }
   if (/^เติม(เงิน)?$/.test(t) && one?.kind === 'ewallet') return r(bank(), one);
   if (/^(โอน|ย้าย)(เงิน)?$/.test(t) && ids.length === 1 && (to || from)) return to ? r(other(one), one) : r(one, other(one));
-  if ((!t && one?.kind === 'credit' && /^(จ่าย|ชำระ)$/.test(have[0].pre)) || /^(จ่าย|ชำระ)?(ค่า|บิล|หนี้)บัตร(เครดิต)?$/.test(t)) { const c = one?.kind === 'credit' ? one : kindWallet('credit'); return r(one && one.kind !== 'credit' ? one : other(c), c); }
+  if ((!t && one?.kind === 'credit' && /^(จ่าย|ชำระ)$/.test(have[0].pre)) || /^(จ่าย|ชำระ)?(ค่า|บิล|หนี้|ยอด)บัตร(เครดิต)?$/.test(t) || (one?.kind === 'credit' && /^(จ่าย|ชำระ)?(บิล|หนี้|ยอด)$/.test(t))) { const c = one?.kind === 'credit' ? one : kindWallet('credit'); return r(one && one.kind !== 'credit' ? one : other(c), c); }
   return null;
 }
 // ยอดสกุลอื่นแปลงเป็นสกุลหลักด้วยอัตราของวันที่ในรายการ
@@ -184,6 +184,8 @@ function bindQuick() {
   inp.oninput = draw; ui.quickDraw = draw;
   f.onsubmit = async e => {
     e.preventDefault(); let l = draw(); if (!l) return inp.focus(); const text = inp.value.trim(), one = ui.quickOne; inp.value = ''; if (l.some(r => r.fx)) { await FX.ready(l.map(r => r.date)); l = parseLine(text, { one }); } const now = Date.now(), ops = [];
+    const parts = text.split(/[,\n]/).filter(x => x.trim()); // ข้อความเดิมก่อนตัดคำว่า “จ่าย” ออก
+    for (const [i, r] of l.entries()) if (r.type === 'expense' && !r.debt) { const g = await billGuard({ raw: l.length === 1 ? text : parts.length === l.length ? parts[i] : '', note: r.note, amt: r.amt, wid: r.wid || lastWallet() }, ops); if (!g) { const i = $('#quick-in'); if (i) { i.value = text; ui.quickOne = one; ui.quickDraw?.(); i.focus(); } return; } if (!g.keep) { Object.assign(r, { type: 'transfer', cid: null, wid: g.wid, wid2: g.wid2 }); delete r.miss; ops.push(...g.ops); } }
     l.forEach(({ debt, miss, ...r }, i) => {
       const wid = r.wid || lastWallet();
       if (debt) { const id = debt.id || uid(); if (!debt.id) ops.push(up('debts', { id, dir: debt.dir, person: debt.person, due: null, note: '' })); ops.push(up('txns', { ...debtRow(id, r.type, r.amt, r.date, wid, r.note), fx: r.fx || null })); } else ops.push(up('txns', { id: uid(), ...r, wid, wid2: r.wid2 || null, noReport: false, created: now + i, updated: now + i }));

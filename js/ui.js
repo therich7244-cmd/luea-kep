@@ -91,10 +91,10 @@ function pickCat({ type, cur, title = 'เลือกหมวดหมู่',
     if (multi) $('#cat-ok', d).onclick = () => { out = [...set]; d.close(); }; else $('#cat-new', d).onclick = async () => { const id = await editCat(null, type); if (id) { out = id; d.close(); } };
   });
 }
-function pickWallet({ cur, all = false, title = 'เลือกกระเป๋า', not = null }) {
+function pickWallet({ cur, all = false, title = 'เลือกกระเป๋า', not = null, only = null }) {
   return new Promise(ok => {
     let out = null; const b = balances(), row = (id, x, v) => `<button class="row" data-id="${esc(id)}" aria-pressed="${id === cur}">${x}<span class="grow">${v[0]}</span><b class="n">${v[1]}</b>${id === cur ? icon('check') : ''}</button>`;
-    const d = sheet({ title, body: `<div class="rows">${all ? row('all', `<span class="bub" style="--c:var(--brand-l)">${icon('wallet')}</span>`, ['ทุกกระเป๋า', money(netWorth())]) : ''}${wallets().filter(w => w.id !== not).map(w => row(w.id, bubble(w), [esc(w.name), money(b.get(w.id))])).join('')}</div>`, onClose: () => ok(out) });
+    const d = sheet({ title, body: `<div class="rows">${all ? row('all', `<span class="bub" style="--c:var(--brand-l)">${icon('wallet')}</span>`, ['ทุกกระเป๋า', money(netWorth())]) : ''}${wallets().filter(w => w.id !== not && (!only || w.kind === only)).map(w => row(w.id, bubble(w), [esc(w.name), money(b.get(w.id))])).join('')}</div>`, onClose: () => ok(out) });
     $('.rows', d).onclick = e => { const x = e.target.closest('[data-id]'); if (x) { out = x.dataset.id; d.close(); } };
   });
 }
@@ -182,10 +182,11 @@ function txForm(init = {}) {
     const v = calc(amt.value); if (!v || v < 0) { toast('ใส่จำนวนเงินก่อน', { bad: true }); return amt.focus(); }
     if (f.type === 'transfer' && (!f.wid2 || f.wid === f.wid2)) return toast('เลือกกระเป๋าปลายทางที่ต่างจากต้นทาง', { bad: true });
     if (!f.wid) return toast('เลือกกระเป๋าก่อน', { bad: true });
+    let extra = []; if (f.type === 'expense' && !f.debtId && !f.parts && note.value.trim() !== (old?.type === 'expense' ? old.note : null)) { const g = await billGuard({ note: note.value.trim(), amt: baseAmt(v), wid: f.wid }); if (!g) return; if (!g.keep) { f.type = 'transfer'; f.cid = null; f.wid = g.wid; f.wid2 = g.wid2; extra = g.ops; } }
     const rep = $('#tx-rep', d)?.value; if (f.parts && sum(f.parts, x => x.a) !== v) return toast('ยอดบิลเปลี่ยน แบ่งหมวดใหม่ให้ครบก่อน', { bad: true }); if (f.parts && rep) return toast('บิลที่แยกหมวดตั้งทำซ้ำไม่ได้ ไปตั้งที่หน้ารายการประจำแทน', { bad: true });
     if (f.cur && !f.rate) { const b = $('#tx-ok', d); b.disabled = true; await FX.ready([f.date]); b.disabled = false; }
     const bv = baseAmt(v), fx = f.cur ? { c: f.cur, a: v, r: rate() } : null; if (!(bv > 0)) return toast('ยอดน้อยกว่าหนึ่งสตางค์', { bad: true });
-    const now = Date.now(), ops = []; let fileId = f.fileId;
+    const now = Date.now(), ops = [...extra]; let fileId = f.fileId;
     if (photo && !fileId) { fileId = uid(); ops.push(up('files', { id: fileId, data: photo })); }
     if (old?.fileId && old.fileId !== fileId && !S.txns.some(t => t.id !== old.id && t.fileId === old.fileId)) ops.push(rm('files', old.fileId));
     const t = { ...(old || {}), id: f.id || uid(), type: f.type, amt: bv, fx, date: f.date, wid: f.wid, wid2: f.type === 'transfer' ? f.wid2 : null, cid: f.type === 'transfer' || f.debtId ? null : f.cid || (f.type === 'income' ? 'otherin' : 'other'), note: note.value.trim(), noReport: f.debtId ? true : $('#tx-ex', d).checked, fileId: fileId || null, created: old?.created || now, updated: now };
@@ -286,8 +287,9 @@ function editRecur(id) {
       + `<label class="tog"><input type="checkbox" name="auto"${r.auto ? ' checked' : ''}><i></i><span>ลงรายการให้อัตโนมัติ<small>ถ้าปิด แอพจะเตือนให้กดยืนยันก่อน เหมาะกับบิลที่ยอดไม่เท่ากัน</small></span></label>${id ? `<label class="tog"><input type="checkbox" name="off"${r.off ? ' checked' : ''}><i></i><span>พักไว้ก่อน</span></label>` : ''}`,
     onSave: async d => {
       const amt = parseAmount(val(d, 'amt')), start = val(d, 'start'), end = val(d, 'end'), wid = val(d, 'wid'), wid2 = val(d, 'wid2'); if (!amt || amt < 0) return bad(d, 'amt', 'ใส่จำนวนเงินก่อน'); if (!isISO(start)) return bad(d, 'start', 'ใส่วันที่ครั้งถัดไป'); if (end && end < start) return bad(d, 'end', 'วันสิ้นสุดต้องไม่ก่อนครั้งถัดไป'); if (type === 'transfer' && wid === wid2) return bad(d, 'wid2', 'ปลายทางต้องต่างจากต้นทาง');
+      let G = null; if (type === 'expense' && val(d, 'note').trim() !== (id ? r.note : null)) { G = await billGuard({ note: val(d, 'note').trim(), amt, wid }); if (!G) return; if (G.keep) G = null; }
       const freq = val(d, 'freq'), every = clamp(+val(d, 'every') | 0, 1, 99), same = id && start === next && freq === r.freq && every === r.every; // ไม่แตะจังหวะเดิมถ้าไม่ได้แก้ตาราง
-      const okd = await commit([up('recurs', { ...r, id: id || uid(), type, amt, cid: type === 'transfer' ? null : cid, wid, wid2: type === 'transfer' ? wid2 : null, note: val(d, 'note').trim(), fx: r.fx && amt === r.amt ? r.fx : null, freq, every, start: same ? r.start : start, n: same ? r.n : 0, end: isISO(end) ? end : null, auto: val(d, 'auto'), off: id ? val(d, 'off') : false })], 'บันทึกรายการประจำแล้ว'); if (okd) runRecurs(); return okd;
+      const okd = await commit([...(G?.ops || []), up('recurs', { ...r, id: id || uid(), type: G ? 'transfer' : type, amt, cid: G || type === 'transfer' ? null : cid, wid: G ? G.wid : wid, wid2: G ? G.wid2 : type === 'transfer' ? wid2 : null, note: val(d, 'note').trim(), fx: r.fx && amt === r.amt ? r.fx : null, freq, every, start: same ? r.start : start, n: same ? r.n : 0, end: isISO(end) ? end : null, auto: val(d, 'auto'), off: id ? val(d, 'off') : false })], 'บันทึกรายการประจำแล้ว'); if (okd) runRecurs(); return okd;
     },
     del: id && (() => commit([rm('recurs', id)], 'ลบรายการประจำแล้ว รายการที่จดไปแล้วยังอยู่')),
   });

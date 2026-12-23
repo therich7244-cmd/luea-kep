@@ -12,8 +12,10 @@ const SY_STORES = STORES.filter(s => s !== 'meta' && s !== 'files');
 const mtOf = v => v.mt || v.updated || 0;
 // เขียนค่าแบบเรียงชื่อช่องและตัดช่องว่าง ใช้ตัดสินให้ทุกเครื่องได้ผลเดียวกันเมื่อเวลาแก้เท่ากันพอดี
 const canon = v => Array.isArray(v) ? `[${v.map(canon)}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().filter(k => v[k] && k !== 'mt').map(k => k + ':' + canon(v[k]))}}` : JSON.stringify(v);
-const newer = (a, b, s) => {
-  const d = mtOf(a) - mtOf(b); if (d) return d > 0;
+// กระเป๋าที่ใช้จดอยู่แล้วแต่ไม่เคยแก้ (ไม่มีเวลาแก้) ชนะกระเป๋าที่เพิ่งตั้งจากหน้าเริ่มต้นของเครื่องใหม่ (ดู setupWallets) ยอดเดิมจึงไม่เปลี่ยน
+const USED = 5e9, usedBy = l => new Set(l.flatMap(t => [t.wid, t.wid2]));
+const newer = (a, b, s, ua, ub) => {
+  const d = (mtOf(a) || (ua ? USED : 0)) - (mtOf(b) || (ub ? USED : 0)); if (d) return d > 0;
   if (s === 'wallets' && !a.init !== !b.init) return !!a.init;
   const x = canon(a), y = canon(b); return x > y;
 };
@@ -23,11 +25,11 @@ const mergeLog = (a, b) => { const m = new Map(); for (const l of [...logKeys(a)
 
 // รวมข้อมูลชุด R ({ data, dels, meta }) เข้ากับในเครื่อง คืนรายการที่ต้องเปลี่ยน (ยังไม่เขียน)
 function mergeOps(R) {
-  const ops = new Map(), key = (s, id) => s + '|' + id;
+  const ops = new Map(), key = (s, id) => s + '|' + id, uR = usedBy(R.data.txns || []), uS = usedBy(S.txns);
   for (const s of SY_STORES) for (const v of R.data[s] || []) {
     const k = key(s, v.id), o = get(s, v.id), dl = DEL.get(k) || 0;
     if (!o) { if (mtOf(v) > dl || !dl) ops.set(k, { s, id: v.id, v }); continue; }
-    const win = newer(v, o, s) ? v : o;
+    const win = newer(v, o, s, s === 'wallets' && uR.has(v.id), s === 'wallets' && uS.has(o.id)) ? v : o;
     if (s === 'goals') { const log = mergeLog(o.log || [], v.log || []); if (win === v || log.length !== (o.log || []).length) ops.set(k, { s, id: v.id, v: { ...win, log } }); } else if (win === v) ops.set(k, { s, id: v.id, v });
   }
   for (const [k, t] of Object.entries(R.dels || {})) {
@@ -83,6 +85,7 @@ const GD = {
     do { const j = await (await GD.req(`drive/v3/files?spaces=appDataFolder&pageSize=1000&orderBy=createdTime&fields=nextPageToken,files(id,name,md5Checksum,modifiedTime)${t && '&pageToken=' + encodeURIComponent(t)}`)).json(); a.push(...j.files); t = j.nextPageToken || ''; } while (t);
     return a;
   },
+  meta: async id => (await GD.req(`drive/v3/files/${id}?fields=id,md5Checksum,modifiedTime`)).json(),
   get: async id => new Uint8Array(await (await GD.req(`drive/v3/files/${id}?alt=media`)).arrayBuffer()),
   async put(id, name, bytes) {
     if (id) return (await GD.req(`upload/drive/v3/files/${id}?uploadType=media&fields=id,md5Checksum`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes })).json();
@@ -95,12 +98,12 @@ const GD = {
 // ---------- สถานะ ----------
 // SY.rec เก็บใน store meta: { id: 'sync', on, dev, email, seen: { ไฟล์: md5 ที่รวมแล้ว }, hash, last, fid: ไฟล์ของเครื่องนี้, md5: ของไฟล์นั้นหลังส่งล่าสุด, peers: { ไฟล์: เครื่องอื่นที่พบ } }
 const SY = {
-  rec: null, busy: false, err: '', again: false, t: 0, pending: false,
+  rec: null, busy: false, err: '', again: false, t: 0, pending: false, hint: new Map(),
   on: () => !!SY.rec?.on,
   state: () => !SY.on() ? 'off' : SY.busy ? 'busy' : !navigator.onLine || SY.err === 'net' ? 'net' : !GD.live() ? 'tap' : SY.err ? 'err' : SY.pending ? 'wait' : 'ok',
   save: o => { SY.rec = { ...SY.rec, ...o, id: 'sync' }; return DB.write([{ s: 'meta', id: 'sync', v: SY.rec }]); },
   // เรียกหลังบันทึกทุกครั้ง รอสักครู่เผื่อจดหลายรายการติดกัน
-  touch() { if (!SY.on()) return; SY.pending = true; SY.paint(); clearTimeout(SY.t); if (GD.live()) SY.t = setTimeout(() => SY.run(), 2500); },
+  touch() { if (!SY.on()) return; SY.pending = true; SY.paint(); clearTimeout(SY.t); if (GD.live()) SY.t = setTimeout(() => SY.run(), 1000); },
   // full = อ่านไฟล์ของทุกเครื่องใหม่หมด ใช้ตอนผู้ใช้กดเอง
   async run(full = false) {
     if (!SY.on() || !GD.live()) return false;
@@ -113,7 +116,7 @@ const SY = {
     return good ? { got } : false;
   },
   async once(full) {
-    let got = 0; const old = SY.rec.peers || {}, peers = {}, files = await GD.list(), mine = `d-${SY.rec.dev}.gz`, seen = {};
+    let got = 0; const old = SY.rec.peers || {}, peers = {}, hint = SY.hint, files = (SY.hint = new Map(), await GD.list()).map(f => ({ ...f, ...hint.get(f.id) })), mine = `d-${SY.rec.dev}.gz`, seen = {};
     const own = files.filter(f => f.name === mine), pics = new Map(files.filter(f => f.name.startsWith('i-')).map(f => [f.name.slice(2), f.id]));
     for (const f of files) if (/^d-[\w-]+\.gz$/.test(f.name) && f.name !== mine) {
       const at = Date.parse(f.modifiedTime) || 0;
@@ -141,6 +144,12 @@ const SY = {
     await SY.save({ seen, hash, fid, md5, peers, last: Date.now() });
     for (const f of own) if (f.id !== fid) await GD.del(f.id); // ไฟล์ซ้ำของเครื่องนี้ ลบหลังไฟล์หลักมีข้อมูลล่าสุดแล้วเท่านั้น
     return got;
+  },
+  // ดูว่าไฟล์ของเครื่องที่รู้จักเปลี่ยนหรือยัง โดยไม่โหลดเนื้อไฟล์ (โควตา 5 หน่วยต่อไฟล์ ส่วนการขอรายชื่อใช้ 100) คืน true เมื่อมีของใหม่
+  async peek() {
+    const ids = Object.entries(SY.rec.peers || {}).sort((a, b) => b[1].at - a[1].at).slice(0, 5).map(x => x[0]); let hit = false;
+    for (const id of ids) try { const f = await GD.meta(id); if (SY.rec?.seen?.[id] !== f.md5Checksum) { SY.hint.set(id, f); hit = true; } } catch (e) { if (e.message !== 'gone') throw e; hit = true; }
+    return hit;
   },
   // แตะปุ่มซิงก์: ขอสิทธิ์จาก Google ก่อนถ้าหมดเวลา
   async tap() {
@@ -180,7 +189,7 @@ const thisPeer = () => { const u = navigator.userAgent; return /iPhone/.test(u) 
 const clock = ms => { const d = new Date(ms); return `${fDate(iso(d))} ${p2(d.getHours())}:${p2(d.getMinutes())} น.`; };
 const peerList = () => {
   const p = Object.values(SY.rec?.peers || {}).sort((a, b) => b.at - a.at), row = (l, s, c = '') => `<li><b>${l}</b><span class="${c}">${s}</span></li>`; if (!SY.rec?.last) return '';
-  return `<ul class="peers">${row(`เครื่องนี้${PEER[thisPeer()] ? ` (${PEER[thisPeer()]})` : ''}`, `${nf0.format(S.txns.length)} รายการ`)}${p.map(x => row(PEER[x.who] || 'อีกเครื่อง', x.bad ? 'อ่านข้อมูลไม่ได้' : `${x.at ? `ส่งล่าสุด ${clock(x.at)} · ` : ''}${nf0.format(x.n || 0)} รายการ`, x.bad ? 'late' : '')).join('')}</ul>${p.length ? '<p class="mut">จดที่เครื่องไหน ให้เครื่องนั้นซิงก์ก่อน แล้วค่อยซิงก์อีกเครื่อง ถ้าเปิดแอพค้างไว้ทั้งสองเครื่อง รายการจะขึ้นเองภายในราว 1 นาที</p>' : '<p class="mut">ยังไม่พบเครื่องอื่นในบัญชีนี้ ตรวจว่าอีกเครื่องเปิดซิงก์ด้วยอีเมลเดียวกัน แล้วกดซิงก์ที่เครื่องนั้นก่อน</p>'}`;
+  return `<ul class="peers">${row(`เครื่องนี้${PEER[thisPeer()] ? ` (${PEER[thisPeer()]})` : ''}`, `${nf0.format(S.txns.length)} รายการ`)}${p.map(x => row(PEER[x.who] || 'อีกเครื่อง', x.bad ? 'อ่านข้อมูลไม่ได้' : `${x.at ? `ส่งล่าสุด ${clock(x.at)} · ` : ''}${nf0.format(x.n || 0)} รายการ`, x.bad ? 'late' : '')).join('')}</ul>${p.length ? '<p class="mut">จดที่เครื่องไหน ให้เครื่องนั้นซิงก์ก่อน แล้วค่อยซิงก์อีกเครื่อง ถ้าเปิดแอพค้างไว้ทั้งสองเครื่อง รายการจะขึ้นเองภายในราว 10 ถึง 15 วินาที</p>' : '<p class="mut">ยังไม่พบเครื่องอื่นในบัญชีนี้ ตรวจว่าอีกเครื่องเปิดซิงก์ด้วยอีเมลเดียวกัน แล้วกดซิงก์ที่เครื่องนั้นก่อน</p>'}`;
 };
 const syncCard = () => {
   const on = SY.on(), can = GD.can(), s = SY.state(), last = SY.rec?.last;
@@ -215,5 +224,19 @@ let looked = 0;
 const look = () => { if (document.hidden || !SY.on()) return; SY.paint(); if (GD.live() && Date.now() - looked > 5000) { looked = Date.now(); SY.run(); } };
 addEventListener('focus', look);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); else if (SY.pending && GD.live()) { clearTimeout(SY.t); SY.run(); } });
-// เปิดหน้าค้างไว้: ดึงของเครื่องอื่นทุก 1 นาทีระหว่างที่ยังมีสิทธิ์
-setInterval(() => { if (!document.hidden && SY.on()) { SY.paint(); if (GD.live()) SY.run(); } }, 6e4);
+// เปิดหน้าค้างไว้: ดูเครื่องอื่นทุก 10 วินาที ถ้าไม่มีอะไรเกิดขึ้นนาน 10 นาทีให้ห่างเป็น 30 วินาที เพื่อประหยัดแบตและเน็ต
+// ซิงก์เต็มทุก 1 นาทีเพื่อหาเครื่องใหม่  ถ้า Google ไม่ตอบรับ ให้เว้นนานขึ้นเรื่อยๆ จนถึง 5 นาที
+const LIVE = { step: 1e4, slow: 3e4, calm: 6e5, full: 6e4, max: 3e5 }; let active = Date.now(), ran = Date.now(), fails = 0;
+for (const e of ['pointerdown', 'keydown', 'focus']) addEventListener(e, () => { active = Date.now(); }, { passive: true, capture: true });
+async function pulse() {
+  if (!document.hidden && SY.on()) {
+    SY.paint();
+    if (GD.live() && navigator.onLine && !SY.busy) try {
+      const full = Date.now() - ran >= LIVE.full, hit = full || await SY.peek();
+      if (hit && SY.on()) { ran = Date.now(); const r = await SY.run(); if (!r && SY.err) throw Error(SY.err); if (r?.got) active = Date.now(); }
+      fails = 0;
+    } catch { fails++; SY.paint(); }
+  }
+  setTimeout(pulse, fails ? Math.min(LIVE.max, LIVE.slow * 2 ** (fails - 1)) : Date.now() - active > LIVE.calm ? LIVE.slow : LIVE.step);
+}
+setTimeout(pulse, LIVE.step);

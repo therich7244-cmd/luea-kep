@@ -10,7 +10,7 @@ function applyTheme() { const t = S.meta.theme, e = document.documentElement; if
 function render(top = false) {
   const r = V[ui.route] ? ui.route : 'overview', v = V[r](), y = scrollY, fid = document.activeElement?.closest('#view, #hero') && document.activeElement.id; applyTheme();
   if (ui.wallet !== 'all' && !get('wallets', ui.wallet)) ui.wallet = 'all';
-  $('#hero').innerHTML = v.hero || ''; $('#view').innerHTML = v.html; $('#view').className = 'v-' + r; document.body.classList.toggle('has-hero', !!v.hero); tip.hide();
+  $('#hero').innerHTML = v.hero || ''; $('#view').innerHTML = v.html + pageFoot(); $('#view').className = 'v-' + r; document.body.classList.toggle('has-hero', !!v.hero); tip.hide();
   const w = walOf(ui.wallet); $('#wal-btn').innerHTML = ui.wallet === 'all' ? `${icon('wallet')}<span>ทุกกระเป๋า</span>${icon('chevron-down')}` : `${bubble(w, 's')}<span>${esc(w.name)}</span>${icon('chevron-down')}`;
   $('#wal-btn').hidden = !['overview', 'list', 'reports'].includes(r);
   $$('[data-r]').forEach(a => a.setAttribute('aria-current', a.dataset.r === r || (a.dataset.tab && a.dataset.r === 'budgets' && inPlan(r)) ? 'page' : 'false'));
@@ -65,9 +65,9 @@ A.import = async file => {
 const fresh = async ({ demo = S.meta.demo } = {}) => { await replaceAll({ wallets: defaultWallets(), cats: defaultCats() }, { started: today(), pin: S.meta.pin, theme: S.meta.theme, year: S.meta.year, currency: S.meta.currency, monthStart: S.meta.monthStart, weekStart: S.meta.weekStart, demo }); ui.wallet = 'all'; ui.f = freshFilter(); go('overview'); try { navigator.storage?.persist?.(); } catch { /* ไม่รองรับ */ } };
 A.wipe = async () => { if (await ask('ลบข้อมูลทั้งหมด', `${nf0.format(S.txns.length)} รายการในเครื่องนี้จะหายไปถาวร${SY.on() ? ' และเลิกซิงก์ สำเนาใน Google Drive ยังอยู่' : ''}`, [{ label: 'ลบทั้งหมด', v: 1, cls: 'dan' }])) { await fresh(); toast('ลบข้อมูลแล้ว'); } };
 function welcome() {
-  const d = sheet({ title: 'ยินดีต้อนรับ', cls: 'hello', body: `<div class="hj">${jar(.62)}</div><h3>จดรายรับรายจ่าย<br>แล้วเห็นว่าเหลือเก็บเท่าไร</h3><p>ใช้ฟรี ไม่ต้องสมัคร ไม่มีโฆษณา ข้อมูลเก็บอยู่ในเครื่องของคุณ</p>`, foot: (SHOW_SAMPLE_BUTTON ? '<button class="btn" id="hi-s">ลองด้วยข้อมูลตัวอย่าง</button>' : '') + '<button class="btn pri" id="hi-r">เริ่มจดเลย</button>', onClose: () => { if (!S.wallets.length) fresh(); } });
+  const d = sheet({ title: 'ยินดีต้อนรับ', cls: 'hello', body: `<div class="hj">${jar(.62)}</div><h3>จดรายรับรายจ่าย<br>แล้วเห็นว่าเหลือเก็บเท่าไร</h3><p>ใช้ฟรี ไม่ต้องสมัคร ไม่มีโฆษณา ข้อมูลเก็บอยู่ในเครื่องของคุณ</p>${pageFoot()}`, foot: (SHOW_SAMPLE_BUTTON ? '<button class="btn" id="hi-s">ลองด้วยข้อมูลตัวอย่าง</button>' : '') + '<button class="btn pri" id="hi-r">เริ่มจดเลย</button>', onClose: () => { if (!S.wallets.length) fresh(); } });
   AN.jar($('.jar', d), 0);
-  $('#hi-s', d)?.addEventListener('click', async () => { await startSample(); d.close(); }); $('#hi-r', d).onclick = async () => { await fresh({ demo: false }); d.close(); };
+  $('#hi-s', d)?.addEventListener('click', async () => { await startSample(); d.close(); }); $('#hi-r', d).onclick = async () => { await fresh({ demo: false }); d.close(); setupWallets(); };
 }
 
 // ---------- รหัสล็อก ----------
