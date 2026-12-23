@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>เหลือเก็บ</title>
+<meta name="claude:search" content="แอพจดรายรับรายจ่ายภาษาไทย มีหน้าภาพรวม รายการ งบประมาณ เป้าหมายออม รายการประจำ หนี้ และรายงานกราฟ ผู้ใช้จดรายการ ค้นหา เรียง กรอง และนำเข้าหรือส่งออก Excel, CSV ได้ พื้นเขียวเข้ม มีโหลเหรียญสีเหลืองแสดงเงินเหลือ คล้ายแอพ Money Lover หรือ expense tracker, budget planner">
+<meta name="description" content="จดรายรับรายจ่ายฟรี ไม่ต้องสมัคร ข้อมูลอยู่ในเครื่องของคุณ">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- standalone:start -->
+<!-- กฎนี้ทำให้เบราว์เซอร์ห้ามแอพติดต่อเว็บอื่น ยกเว้น Google Drive ซึ่งใช้เฉพาะเมื่อผู้ใช้เปิดซิงก์เอง (js/sync.js) และ frankfurter.dev ซึ่งใช้ดึงอัตราแลกเปลี่ยนเมื่อใช้สกุลอื่น (js/fx.js) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.frankfurter.dev https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<!-- standalone:end -->
+<link rel="icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#0b5d3f">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<aside class="side"><a class="logo" href="#overview"><img src="icons/icon-192.png" alt="" width="36" height="36">เหลือเก็บ</a><button class="btn coin" data-act="add" data-i="plus">จดรายการ</button><nav id="nav" aria-label="เมนูหลัก"></nav><p class="priv" data-i="shield-check"><span>ข้อมูลอยู่ในเครื่องนี้เท่านั้น</span></p></aside>
+<div class="main">
+<header class="top"><a class="logo" href="#overview"><img src="icons/icon-192.png" alt="" width="30" height="30">เหลือเก็บ</a><button id="wal-btn" class="chip" data-act="pickWal"></button><button id="sync-b" class="ib" data-act="syncNow" hidden></button><a class="ib only-m" href="#more" aria-label="เพิ่มเติม" data-i="menu"></a></header>
+<div id="hero"></div>
+<main id="view"></main>
+</div>
+<nav id="tabs" class="tabs" aria-label="เมนูล่าง"></nav>
+<div id="toast" role="status" hidden></div>
+<noscript>แอพนี้ต้องเปิดใช้ JavaScript</noscript>
+<script src="js/icons.js"></script><script src="js/fflate.js"></script><script src="js/config.js"></script><script src="js/core.js"></script><script src="js/db.js"></script><script src="js/data.js"></script><script src="js/io.js"></script><script src="js/anim.js"></script><script src="js/charts.js"></script><script src="js/ui.js"></script><script src="js/views.js"></script><script src="js/quick.js"></script><script src="js/fx.js"></script><script src="js/plus.js"></script><script src="js/qrcode.js"></script><script src="js/share.js"></script><script src="js/sync.js"></script><script src="js/app.js"></script>
+</body>
+</html>

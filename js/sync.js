@@ -1,0 +1,189 @@
+// ซิงก์หลายเครื่องผ่าน Google Drive ของผู้ใช้เอง เป็นทางเลือก ปิดไว้จนกว่าผู้ใช้จะเปิด
+// ถ้าไม่เปิด ไฟล์นี้จะไม่ติดต่ออินเทอร์เน็ตเลย
+//
+// วิธีทำงาน
+// - แต่ละเครื่องมีไฟล์ของตัวเองในพื้นที่ซ่อนของแอพ (appDataFolder) และเขียนเฉพาะไฟล์ตัวเอง สองเครื่องจึงเขียนทับกันไม่ได้
+// - ซิงก์ = อ่านไฟล์ของเครื่องอื่น รวมเข้าเครื่องนี้ แล้วเขียนไฟล์ของเครื่องนี้ขึ้นไป
+// - ทุกระเบียนมีเวลาแก้ (mt) รายการเดียวกันที่แก้สองเครื่อง ใช้อันที่แก้ทีหลัง การลบมีป้ายบอกเวลาลบ (DEL) จึงไม่กลับมาเอง
+// - รูปใบเสร็จแยกเป็นไฟล์ละรูป ส่งครั้งเดียว
+'use strict';
+const SHARED = ['currency', 'year', 'monthStart', 'weekStart', 'avgN', 'keep'];
+const SY_STORES = STORES.filter(s => s !== 'meta' && s !== 'files');
+const mtOf = v => v.mt || v.updated || 0;
+// เขียนค่าแบบเรียงชื่อช่องและตัดช่องว่าง ใช้ตัดสินให้ทุกเครื่องได้ผลเดียวกันเมื่อเวลาแก้เท่ากันพอดี
+const canon = v => Array.isArray(v) ? `[${v.map(canon)}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().filter(k => v[k] && k !== 'mt').map(k => k + ':' + canon(v[k]))}}` : JSON.stringify(v);
+const newer = (a, b, s) => {
+  const d = mtOf(a) - mtOf(b); if (d) return d > 0;
+  if (s === 'wallets' && !a.init !== !b.init) return !!a.init;
+  const x = canon(a), y = canon(b); return x > y;
+};
+// เงินที่กันไว้ในเป้าหมาย: รวมทุกครั้งที่กันจากทุกเครื่อง
+const logKeys = log => { const n = {}; return log.map(l => { if (l.id) return l; const k = `${l.date}_${l.amt}`; n[k] = (n[k] || 0) + 1; return { ...l, id: `${k}_${n[k]}`.replace('-', 'm') }; }); };
+const mergeLog = (a, b) => { const m = new Map(); for (const l of [...logKeys(a), ...logKeys(b)]) if (!m.has(l.id)) m.set(l.id, l); return [...m.values()].sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1); };
+
+// รวมข้อมูลชุด R ({ data, dels, meta }) เข้ากับในเครื่อง คืนรายการที่ต้องเปลี่ยน (ยังไม่เขียน)
+function mergeOps(R) {
+  const ops = new Map(), key = (s, id) => s + '|' + id;
+  for (const s of SY_STORES) for (const v of R.data[s] || []) {
+    const k = key(s, v.id), o = get(s, v.id), dl = DEL.get(k) || 0;
+    if (!o) { if (mtOf(v) > dl || !dl) ops.set(k, { s, id: v.id, v }); continue; }
+    const win = newer(v, o, s) ? v : o;
+    if (s === 'goals') { const log = mergeLog(o.log || [], v.log || []); if (win === v || log.length !== (o.log || []).length) ops.set(k, { s, id: v.id, v: { ...win, log } }); } else if (win === v) ops.set(k, { s, id: v.id, v });
+  }
+  for (const [k, t] of Object.entries(R.dels || {})) {
+    const i = k.indexOf('|'), s = k.slice(0, i), id = k.slice(i + 1); if (!STORES.includes(s) || s === 'meta' || t <= (DEL.get(k) || 0)) continue;
+    const cur = ops.get(k)?.v || get(s, id); if (cur && s !== 'files' && mtOf(cur) > t) continue;
+    ops.set(k, { s, id, v: null, t });
+  }
+  // กระเป๋าที่ถูกลบจากเครื่องหนึ่ง แต่อีกเครื่องยังมีรายการอยู่ ให้เก็บกระเป๋าไว้ เงินจะได้ไม่หายจากยอดรวม
+  const lost = new Map();
+  for (const [k, o] of ops) if (o.s === 'wallets' && !o.v && get('wallets', o.id)) lost.set(o.id, [get('wallets', o.id), o.t]);
+  for (const v of R.data.wallets || []) { const t = DEL.get(key('wallets', v.id)); if (t && !get('wallets', v.id) && !ops.get(key('wallets', v.id))?.v) lost.set(v.id, [v, t]); }
+  if (lost.size) {
+    const used = new Set(), see = t => { used.add(t.wid); if (t.wid2) used.add(t.wid2); };
+    for (const t of S.txns) { const o = ops.get(key('txns', t.id)); if (!o) see(t); } for (const o of ops.values()) if (o.s === 'txns' && o.v) see(o.v);
+    for (const [id, [v, t]] of lost) if (used.has(id)) ops.set(key('wallets', id), { s: 'wallets', id, v: { ...v, mt: Math.max(mtOf(v), t) + 1 } });
+  }
+  const out = [...ops.values()];
+  if (R.meta && (R.meta.mt || 0) > (S.meta.mt || 0)) { const m = { ...S.meta, mt: R.meta.mt }; for (const k of SHARED) if (R.meta[k] !== undefined) m[k] = R.meta[k]; out.push({ s: 'meta', id: 'app', v: m }); }
+  return out;
+}
+const snapshot = () => {
+  const data = {}; for (const s of SY_STORES) data[s] = [...S[s]].sort((a, b) => a.id < b.id ? -1 : 1);
+  const meta = { mt: S.meta.mt || 0 }; for (const k of SHARED) meta[k] = S.meta[k];
+  return { app: APP.id, schema: APP.schema, data, dels: Object.fromEntries([...DEL].sort((a, b) => a[0] < b[0] ? -1 : 1)), meta };
+};
+const cleanDels = d => { const o = {}; if (d && typeof d === 'object') for (const [k, t] of Object.entries(d)) if (/^[a-z]+\|[\w-]{1,80}$/.test(k) && Number.isSafeInteger(t) && t > 0) o[k] = t; return o; };
+const hashOf = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+
+// ---------- ติดต่อ Google Drive ----------
+const GD = {
+  scope: 'https://www.googleapis.com/auth/drive.appdata', tok: null, exp: 0, lib: null,
+  can: () => !!GOOGLE_CLIENT_ID && !inClaude() && /^https?:$/.test(location.protocol),
+  live: () => !!GD.tok && Date.now() < GD.exp,
+  load: () => GD.lib ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { GD.lib = null; s.remove(); no(Error('net')); }; document.head.append(s); }),
+  // ต้องเรียกจากการแตะของผู้ใช้ เพราะ Google เปิดหน้าต่างให้เลือกบัญชี
+  login: email => new Promise((ok, no) => {
+    const c = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID, scope: GD.scope, prompt: email ? '' : 'select_account', ...(email ? { login_hint: email } : {}),
+      callback: r => { if (r.error || !r.access_token) return no(Error('denied')); if (!google.accounts.oauth2.hasGrantedAllScopes(r, GD.scope)) return no(Error('scope')); GD.tok = r.access_token; GD.exp = Date.now() + (r.expires_in - 60) * 1000; ok(); },
+      error_callback: e => no(Error(e.type === 'popup_failed_to_open' ? 'popup' : 'closed')),
+    });
+    c.requestAccessToken();
+  }),
+  async req(path, o = {}) {
+    let r; try { r = await fetch('https://www.googleapis.com/' + path, { ...o, headers: { Authorization: 'Bearer ' + GD.tok, ...o.headers } }); } catch { throw Error('net'); }
+    if (r.status === 401) { GD.tok = null; throw Error('login'); }
+    if (!r.ok) { const t = await r.text(); throw Error(r.status === 404 ? 'gone' : /storageQuota/.test(t) ? 'full' : r.status === 403 && /insufficient|PERMISSION|notConfigured|disabled/i.test(t) ? 'setup' : 'busy'); }
+    return r;
+  },
+  email: async () => (await (await GD.req('drive/v3/about?fields=user(emailAddress)')).json()).user?.emailAddress || '',
+  async list() {
+    const a = []; let t = '';
+    do { const j = await (await GD.req(`drive/v3/files?spaces=appDataFolder&pageSize=1000&orderBy=createdTime&fields=nextPageToken,files(id,name,md5Checksum)${t && '&pageToken=' + encodeURIComponent(t)}`)).json(); a.push(...j.files); t = j.nextPageToken || ''; } while (t);
+    return a;
+  },
+  get: async id => new Uint8Array(await (await GD.req(`drive/v3/files/${id}?alt=media`)).arrayBuffer()),
+  async put(id, name, bytes) {
+    if (id) return (await GD.req(`upload/drive/v3/files/${id}?uploadType=media&fields=id,md5Checksum`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes })).json();
+    const b = 'lk' + uid(), body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: ['appDataFolder'] })}\r\n--${b}\r\nContent-Type: application/octet-stream\r\n\r\n`, bytes, `\r\n--${b}--`]);
+    return (await GD.req('upload/drive/v3/files?uploadType=multipart&fields=id,md5Checksum', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body })).json();
+  },
+  del: async id => { try { await GD.req('drive/v3/files/' + id, { method: 'DELETE' }); } catch (e) { if (e.message !== 'gone') throw e; } },
+};
+
+// ---------- สถานะ ----------
+// SY.rec เก็บใน store meta: { id: 'sync', on, dev, email, seen: { ไฟล์: md5 ที่รวมแล้ว }, hash, last }
+const SY = {
+  rec: null, busy: false, err: '', again: false, t: 0, pending: false,
+  on: () => !!SY.rec?.on,
+  state: () => !SY.on() ? 'off' : SY.busy ? 'busy' : !navigator.onLine || SY.err === 'net' ? 'net' : !GD.live() ? 'tap' : SY.err ? 'err' : SY.pending ? 'wait' : 'ok',
+  save: o => { SY.rec = { ...SY.rec, ...o, id: 'sync' }; return DB.write([{ s: 'meta', id: 'sync', v: SY.rec }]); },
+  // เรียกหลังบันทึกทุกครั้ง รอสักครู่เผื่อจดหลายรายการติดกัน
+  touch() { if (!SY.on()) return; SY.pending = true; SY.paint(); clearTimeout(SY.t); if (GD.live()) SY.t = setTimeout(() => SY.run(), 2500); },
+  async run() {
+    if (!SY.on() || !GD.live()) return false;
+    if (SY.busy) { SY.again = true; return false; }
+    SY.busy = true; SY.err = ''; SY.paint(); let got = 0, good = false;
+    const job = async () => { got = await SY.once(); good = true; };
+    try { await (navigator.locks ? navigator.locks.request(APP.id + '-sync', job) : job()); } catch (e) { SY.err = e.message || 'busy'; }
+    SY.busy = false; SY.paint(); if (ui.route === 'data' && !document.querySelector('dialog[open]')) render();
+    if (SY.again) { SY.again = false; SY.touch(); }
+    return good ? { got } : false;
+  },
+  async once() {
+    let got = 0; const files = await GD.list(), mine = `d-${SY.rec.dev}.gz`, seen = {}, skip = [];
+    const own = files.filter(f => f.name === mine), pics = new Map(files.filter(f => f.name.startsWith('i-')).map(f => [f.name.slice(2), f.id]));
+    for (const f of files) if (/^d-[\w-]+\.gz$/.test(f.name) && f.name !== mine) {
+      if (SY.rec.seen?.[f.id] === f.md5Checksum) { seen[f.id] = f.md5Checksum; continue; }
+      let R; try { const j = JSON.parse(new TextDecoder().decode(fflate.gunzipSync(await GD.get(f.id)))); if (j.app !== APP.id) throw 0; if (j.schema > APP.schema) throw Error('newer'); R = { data: cleanData(j.data), dels: cleanDels(j.dels), meta: { ...cleanMeta(j.meta), mt: Number.isSafeInteger(j.meta?.mt) ? j.meta.mt : 0 } }; } catch (e) { if (e instanceof Error && ['net', 'login', 'busy', 'newer'].includes(e.message)) throw e; skip.push(f.id); continue; } // ไฟล์เสียของเครื่องอื่นไม่ทำให้เครื่องนี้หยุด
+      const ops = mergeOps(R); got += ops.filter(o => o.s === 'txns').length;
+      if (ops.length && !await commit(ops, '', { undo: false, merge: true })) throw Error('local');
+      seen[f.id] = f.md5Checksum;
+    }
+    // รูปใบเสร็จ
+    for (const x of S.files) if (!pics.has(x.id)) await GD.put(null, 'i-' + x.id, new TextEncoder().encode(x.data));
+    for (const t of S.txns) if (t.fileId && !get('files', t.fileId) && pics.has(t.fileId)) { const v = cleanData({ files: [{ id: t.fileId, data: new TextDecoder().decode(await GD.get(pics.get(t.fileId))) }] }).files[0]; if (v) await commit([up('files', v)], '', { undo: false, merge: true }); }
+    for (const [id, f] of pics) if (DEL.has('files|' + id) && !get('files', id)) await GD.del(f);
+    // ไฟล์ของเครื่องนี้ ส่งเฉพาะเมื่อมีอะไรเปลี่ยน
+    SY.pending = false; const s = JSON.stringify(snapshot()), hash = hashOf(s);
+    if (!own.length || hash !== SY.rec.hash) { try { await GD.put(own[0]?.id, mine, fflate.gzipSync(new TextEncoder().encode(s))); } catch (e) { SY.pending = true; throw e; } }
+    for (const f of own.slice(1)) await GD.del(f.id);
+    await SY.save({ seen, hash, last: Date.now() });
+    return got;
+  },
+  // แตะปุ่มซิงก์: ขอสิทธิ์จาก Google ก่อนถ้าหมดเวลา
+  async tap() {
+    if (SY.busy) return;
+    try { if (!GD.live()) { if (!self.google?.accounts) { await GD.load(); } await GD.login(SY.rec?.email); if (!await SY.sameUser()) return; } } catch (e) { return SY.fail(e.message); }
+    const r = await SY.run(); if (r) toast(r.got ? `ซิงก์แล้ว รับ ${nf0.format(r.got)} รายการจากเครื่องอื่น` : 'ซิงก์แล้ว ข้อมูลตรงกันทุกเครื่อง'); else SY.fail(SY.err);
+  },
+  async sameUser() {
+    const email = await GD.email(); if (!SY.rec?.email || SY.rec.email === email) { if (SY.on() && SY.rec.email !== email) await SY.save({ email }); return email || true; }
+    if (await ask('คนละบัญชี Google', `เครื่องนี้ซิงก์กับ ${esc(SY.rec.email)} อยู่ แต่คุณเลือก ${esc(email)} ถ้าไปต่อ ข้อมูลในเครื่องนี้จะไปรวมกับบัญชีใหม่`, [{ label: 'เลือกบัญชีใหม่อีกครั้ง', v: 0, cls: ' ' }, { label: 'ใช้บัญชีนี้', v: 1 }])) { await SY.save({ email, seen: {}, hash: '' }); return true; }
+    GD.tok = null; SY.paint(); return false;
+  },
+  fail(m) { const t = SY_ERR[m]; if (t) toast(t, { bad: true }); },
+  paint() {
+    const b = $('#sync-b'); if (!b) return; const s = SY.state(); b.hidden = s === 'off'; const [i, l] = SY_UI[s] || SY_UI.ok;
+    b.innerHTML = icon(i); b.className = 'ib sy-' + s; b.setAttribute('aria-label', l); b.title = l;
+    const p = $('.priv span'); if (p) p.textContent = SY.on() ? 'ข้อมูลอยู่ในเครื่องนี้และ Google Drive ของคุณ' : 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น';
+  },
+};
+const SY_UI = { ok: ['cloud-check', 'ซิงก์แล้ว แตะเพื่อซิงก์อีกครั้ง'], busy: ['refresh-cw', 'กำลังซิงก์'], wait: ['cloud-upload', 'มีรายการรอซิงก์'], tap: ['cloud-upload', 'แตะเพื่อซิงก์กับ Google Drive'], net: ['cloud-off', 'ไม่มีอินเทอร์เน็ต จะซิงก์เมื่อกลับมาออนไลน์'], err: ['cloud-alert', 'ซิงก์ไม่สำเร็จ แตะเพื่อลองใหม่'] };
+const SY_ERR = {
+  net: 'ติดต่อ Google ไม่ได้ รายการที่จดยังอยู่ในเครื่องครบ ลองใหม่เมื่อมีอินเทอร์เน็ต', login: 'Google ให้ยืนยันอีกครั้ง แตะปุ่มซิงก์เพื่อทำต่อ', busy: 'Google Drive ไม่ตอบรับตอนนี้ รายการที่จดยังอยู่ในเครื่องครบ ลองใหม่อีกครั้ง',
+  full: 'พื้นที่ Google Drive เต็ม จึงยังส่งขึ้นไม่ได้ ข้อมูลในเครื่องยังอยู่ครบ', setup: 'เจ้าของเว็บยังไม่ได้เปิด Google Drive API ให้แอพนี้', newer: 'อีกเครื่องใช้แอพรุ่นใหม่กว่า อัปเดตแอพเครื่องนี้ก่อนแล้วซิงก์อีกครั้ง',
+  popup: 'เบราว์เซอร์ปิดกั้นหน้าต่างของ Google อนุญาตป๊อปอัปแล้วลองอีกครั้ง', scope: 'ยังไม่ได้อนุญาตให้เก็บข้อมูลใน Google Drive ติ๊กช่องอนุญาตแล้วลองอีกครั้ง', denied: 'Google ไม่อนุญาตการเชื่อมต่อ', local: 'บันทึกข้อมูลที่ได้จากเครื่องอื่นไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ',
+};
+const syncCard = () => {
+  const on = SY.on(), can = GD.can(), s = SY.state(), last = SY.rec?.last;
+  const when = last ? `${fDate(iso(new Date(last)), { year: true })} ${p2(new Date(last).getHours())}:${p2(new Date(last).getMinutes())} น.` : 'ยังไม่เคยซิงก์';
+  return card('ซิงก์หลายเครื่อง', on
+    ? `<p>เปิดอยู่ <b class="brk">${esc(SY.rec.email)}</b></p><p class="mut">ซิงก์ล่าสุด ${when}${s === 'tap' ? '<br>Google ให้สิทธิ์ครั้งละประมาณ 1 ชั่วโมง แตะซิงก์เพื่อทำต่อ' : SY.err && SY_ERR[SY.err] ? '<br>' + SY_ERR[SY.err] : ''}</p><div class="btns"><button class="btn pri" data-act="syncNow"${SY.busy ? ' disabled' : ''}>${icon('refresh-cw')}${SY.busy ? 'กำลังซิงก์' : 'ซิงก์ตอนนี้'}</button><button class="btn" data-act="syncOff">เลิกซิงก์</button></div>`
+    : `<p>จดสลับกันบนมือถือและคอมได้ โดยเก็บข้อมูลไว้ใน Google Drive ของคุณเอง ไม่เปิดก็ใช้แอพได้ครบเหมือนเดิม</p>${can ? '' : `<p class="shr-n">${inClaude() ? 'นี่คือหน้าตัวอย่าง การซิงก์จะเปิดใช้ได้เมื่อนำแอพขึ้นเว็บและใส่รหัสจาก Google แล้ว' : 'เว็บนี้ยังไม่ได้ตั้งค่าการซิงก์ ใช้ไฟล์สำรองย้ายข้อมูลระหว่างเครื่องได้'}</p>`}<div class="btns"><button class="btn" data-act="syncOn"${can || inClaude() ? '' : ' disabled'}>${icon('cloud')}${can ? 'เปิดซิงก์' : 'ดูวิธีทำงาน'}</button></div>`, { sub: 'ทางเลือก ไม่บังคับ' });
+};
+Object.assign(A, {
+  syncNow: () => SY.tap(),
+  syncOn: () => {
+    const can = GD.can();
+    if (can && S.meta.sample) return toast('ตอนนี้เป็นข้อมูลตัวอย่าง กด “เริ่มจดของจริง” ก่อนเปิดซิงก์', { bad: true });
+    const d = sheet({ title: 'ซิงก์ผ่าน Google Drive', body: `<ul class="how"><li><b>เก็บที่ไหน</b> พื้นที่ซ่อนของแอพใน Google Drive ของคุณ แอพเปิดดูไฟล์อื่นใน Drive ไม่ได้</li><li><b>ใครเห็น</b> คุณคนเดียว ผู้ทำแอพไม่มีเซิร์ฟเวอร์และมองไม่เห็นข้อมูล</li><li><b>จดพร้อมกันสองเครื่อง</b> รายการของทั้งสองเครื่องอยู่ครบ ถ้าแก้รายการเดียวกัน จะใช้อันที่แก้ทีหลัง</li><li><b>ไม่มีเน็ต</b> จดได้ตามปกติ แล้วค่อยซิงก์ทีหลัง</li><li><b>เครื่องที่สอง</b> เปิดซิงก์ด้วยบัญชี Google เดียวกัน แล้วตรวจยอดตั้งต้นของกระเป๋าอีกครั้ง</li></ul><p class="mut">รหัสล็อก ธีม และการซ่อนยอดเงิน ตั้งแยกกันแต่ละเครื่อง</p>`, foot: `<button class="btn pri" id="sy-go" disabled>${icon('cloud')}เลือกบัญชี Google</button>` });
+    const b = $('#sy-go', d); if (!can) { b.innerHTML = 'เข้าใจแล้ว'; b.disabled = false; b.onclick = () => d.close(); return; }
+    GD.load().then(() => { b.disabled = false; }, () => SY.fail('net'));
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await GD.login(); const email = await GD.email(); await SY.save({ on: true, dev: uid(), email, seen: {}, hash: '', last: null }); d.close(); render(); navigator.storage?.persist?.(); const r = await SY.run(); if (r) toast(r.got ? `เปิดซิงก์แล้ว รับ ${nf0.format(r.got)} รายการจากเครื่องอื่น` : 'เปิดซิงก์แล้ว'); else SY.fail(SY.err); } catch (e) { b.disabled = false; SY.fail(e.message); }
+    };
+  },
+  syncOff: async () => {
+    const c = await ask('เลิกซิงก์', 'ข้อมูลในเครื่องนี้ยังอยู่ครบ เลือกว่าจะทำอย่างไรกับสำเนาใน Google Drive', [{ label: 'เก็บไว้ใน Drive', v: 'keep', cls: ' ' }, { label: 'ลบออกจาก Drive', v: 'del', cls: 'dan' }]); if (!c) return;
+    if (c === 'del') { try { if (!GD.live()) { await GD.load(); await GD.login(SY.rec.email); if (!await SY.sameUser()) return; } for (const f of await GD.list()) await GD.del(f.id); } catch (e) { return SY.fail(e.message); } }
+    clearTimeout(SY.t); await DB.write([{ s: 'meta', id: 'sync', v: null }]); SY.rec = null; SY.err = ''; GD.tok = null; SY.paint(); render();
+    toast(c === 'del' ? 'ลบสำเนาใน Drive แล้ว ถ้าเครื่องอื่นยังเปิดซิงก์ ให้เลิกที่เครื่องนั้นด้วย' : 'เลิกซิงก์แล้ว');
+  },
+});
+addEventListener('online', () => { SY.err = ''; SY.paint(); SY.touch(); }); addEventListener('offline', () => SY.paint());
+document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.on()) { SY.paint(); if (GD.live()) SY.run(); } });
+// เปิดหน้าค้างไว้: ดึงของเครื่องอื่นทุก 2 นาทีระหว่างที่ยังมีสิทธิ์
+setInterval(() => { if (!document.hidden && SY.on()) { SY.paint(); if (GD.live()) SY.run(); } }, 12e4);

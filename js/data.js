@@ -1,0 +1,258 @@
+// สถานะของแอพ + กฎการคำนวณทั้งหมด
+'use strict';
+const COLORS = ['blue', 'orange', 'aqua', 'yellow', 'magenta', 'green', 'violet', 'red'];
+const color = c => `var(--c${clamp(c | 0, 0, 7)})`;
+const DEF_META = { id: 'app', currency: '฿', year: 'both', monthStart: 1, weekStart: 1, theme: 'auto', hide: false, pin: null, lastBackup: null, started: null, sample: false, lastWallet: null, avgN: 6, keep: 0, trip: null, fxAuto: true, demo: null, nudge: 0 };
+const S = { wallets: [], cats: [], txns: [], budgets: [], goals: [], debts: [], recurs: [], files: [], meta: { ...DEF_META } };
+const KINDS = { cash: ['เงินสด', 'banknote'], bank: ['บัญชีธนาคาร', 'landmark'], credit: ['บัตรเครดิต', 'credit-card'], ewallet: ['วอลเล็ตมือถือ', 'smartphone'], saving: ['เงินออม', 'piggy-bank'], invest: ['ลงทุน', 'trending-up'] };
+const TYPES = { expense: 'รายจ่าย', income: 'รายรับ', transfer: 'โอนเงิน' };
+
+// [id, ชื่อ, ไอคอน, สี, คำค้นช่วยเดาหมวด, หมวดแม่]
+const EXP = [
+  ['food', 'อาหารและเครื่องดื่ม', 'utensils', 1, 'ข้าว กิน อาหาร ก๋วยเตี๋ยว ส้มตำ มื้อ หมู ไก่ ชาบู บุฟเฟ่ต์ ร้านอาหาร grab food lineman'],
+  ['cafe', 'กาแฟและขนม', 'coffee', 1, 'กาแฟ ชานม ชา ขนม เค้ก คาเฟ่ ลาเต้ นม น้ำ cafe amazon starbucks', 'food'],
+  ['grocery', 'ของกินของใช้เข้าบ้าน', 'shopping-basket', 1, 'ตลาด ซูเปอร์ โลตัส บิ๊กซี แม็คโคร เซเว่น 7-11 ผัก ผลไม้ สบู่ ยาสระผม lotus makro', 'food'],
+  ['transport', 'เดินทาง', 'bus', 0, 'รถ แท็กซี่ วิน บีทีเอส bts mrt รถไฟ รถเมล์ ทางด่วน ที่จอด grab bolt'],
+  ['fuel', 'น้ำมันและรถยนต์', 'fuel', 0, 'น้ำมัน เติมน้ำมัน ล้างรถ ซ่อมรถ ปตท บางจาก ชาร์จรถ', 'transport'],
+  ['home', 'บ้านและค่าเช่า', 'house', 6, 'ค่าเช่า ค่าห้อง หอ คอนโด ผ่อนบ้าน ส่วนกลาง'],
+  ['bills', 'ค่าน้ำ ไฟ เน็ต มือถือ', 'zap', 3, 'ค่าไฟ ค่าน้ำ เน็ต อินเทอร์เน็ต มือถือ ค่าโทรศัพท์ ais true dtac บิล'],
+  ['shopping', 'ช้อปปิ้ง', 'shopping-bag', 4, 'shopee lazada ช้อปปิ้ง เสื้อ กางเกง รองเท้า กระเป๋า ซื้อของ tiktok'],
+  ['health', 'สุขภาพ', 'heart-pulse', 7, 'หมอ ยา โรงพยาบาล คลินิก ฟัน ฟิตเนส วิตามิน ตรวจ'],
+  ['fun', 'บันเทิงและสมาชิก', 'clapperboard', 2, 'หนัง netflix youtube spotify เกม คอนเสิร์ต ปาร์ตี้ สมาชิก'],
+  ['family', 'ครอบครัวและลูก', 'users', 5, 'ลูก แม่ พ่อ ครอบครัว นมผง ผ้าอ้อม'],
+  ['edu', 'การศึกษา', 'graduation-cap', 6, 'หนังสือ คอร์ส เรียน ค่าเทอม ติว'],
+  ['beauty', 'ความงามและดูแลตัวเอง', 'scissors', 4, 'ตัดผม ทำเล็บ สกินแคร์ เครื่องสำอาง สปา นวด'],
+  ['travel', 'ท่องเที่ยว', 'plane', 0, 'เที่ยว โรงแรม ตั๋วเครื่องบิน ที่พัก ทริป'],
+  ['pet', 'สัตว์เลี้ยง', 'paw-print', 5, 'แมว หมา อาหารแมว อาหารหมา สัตวแพทย์'],
+  ['gift', 'ทำบุญและของขวัญ', 'hand-heart', 7, 'ทำบุญ บริจาค ของขวัญ ซองงาน งานแต่ง วัด'],
+  ['insure', 'ประกันและภาษี', 'umbrella', 2, 'ประกัน ภาษี พรบ'],
+  ['fee', 'ค่าธรรมเนียมและดอกเบี้ย', 'badge-percent', 3, 'ค่าธรรมเนียม ดอกเบี้ยบัตร ค่าปรับ'],
+  ['other', 'อื่นๆ', 'circle-ellipsis', 0, ''],
+];
+const INC = [
+  ['salary', 'เงินเดือน', 'briefcase-business', 0, 'เงินเดือน salary'],
+  ['bonus', 'โบนัสและคอมมิชชัน', 'trophy', 3, 'โบนัส คอมมิชชัน ค่าคอม ทิป โอที'],
+  ['side', 'งานเสริมและค้าขาย', 'store', 1, 'ฟรีแลนซ์ ขายของ ค่าจ้าง รับงาน ลูกค้า ขาย'],
+  ['invest', 'ดอกเบี้ยและปันผล', 'trending-up', 2, 'ปันผล ดอกเบี้ยรับ กองทุน หุ้น'],
+  ['refund', 'คืนเงินและแคชแบ็ก', 'rotate-ccw', 6, 'คืนเงิน cashback เงินคืน แคชแบ็ก'],
+  ['giftin', 'ได้รับเป็นของขวัญ', 'gift', 4, 'อั่งเปา แม่ให้ พ่อให้'],
+  ['otherin', 'รายรับอื่นๆ', 'circle-ellipsis', 5, 'รายรับ ได้เงิน'],
+];
+const defaultCats = () => [...EXP.map((c, i) => [c, 'expense', i]), ...INC.map((c, i) => [c, 'income', i])]
+  .map(([c, type, order]) => ({ id: c[0], name: c[1], icon: c[2], color: c[3], kw: c[4], parent: c[5] || null, type, order }));
+const defaultWallets = () => [
+  { id: 'w-cash', name: 'เงินสด', kind: 'cash', icon: 'banknote', color: 5, init: 0, inTotal: true, order: 0 },
+  { id: 'w-bank', name: 'บัญชีธนาคาร', kind: 'bank', icon: 'landmark', color: 0, init: 0, inTotal: true, order: 1 },
+];
+
+// ---------- ค้นหาเร็วด้วย id ----------
+const IDX = {};
+const reindex = () => { for (const s of STORES) if (Array.isArray(S[s])) IDX[s] = new Map(S[s].map(x => [x.id, x])); memo.clear(); };
+const get = (s, id) => IDX[s]?.get(id);
+const memo = new Map();
+const cached = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
+const NOCAT = { id: '', name: 'ไม่ระบุหมวด', icon: 'circle-ellipsis', color: 0 };
+const DEBTCAT = { id: '', name: 'หนี้และให้ยืม', icon: 'handshake', color: 6 };
+const TRCAT = { id: '', name: 'โอนระหว่างกระเป๋า', icon: 'arrow-left-right', color: 0 };
+const NOWAL = { id: '', name: 'ไม่ทราบกระเป๋า', icon: 'wallet', color: 0, kind: 'cash', init: 0 };
+const catOf = t => t.type === 'transfer' ? TRCAT : t.debtId ? DEBTCAT : get('cats', t.cid) || NOCAT;
+const walOf = id => get('wallets', id) || NOWAL;
+const rootCat = c => (c.parent && get('cats', c.parent)) || c;
+const catsBy = type => S.cats.filter(c => c.type === type && !c.off).sort((a, b) => a.order - b.order);
+// เรียงแบบหมวดแม่ตามด้วยหมวดย่อย
+const catTree = type => { const a = catsBy(type); return a.filter(c => !c.parent || !a.some(p => p.id === c.parent)).flatMap(c => [c, ...a.filter(x => x.parent === c.id)]); };
+const wallets = (withOff = false) => S.wallets.filter(w => withOff || !w.off).sort((a, b) => a.order - b.order);
+
+// ---------- การเปลี่ยนข้อมูล: ทุกอย่างผ่าน commit() จึงเลิกทำได้เสมอ ----------
+const bus = 'BroadcastChannel' in self ? new BroadcastChannel(APP.id) : null;
+let undoOps = null;
+// ป้ายการลบ: 'store|id' -> เวลาที่ลบ เก็บใน store meta ใช้ตอนรวมข้อมูลสองเครื่อง ของที่ลบแล้วจะได้ไม่กลับมา
+const DEL = new Map();
+// ใส่เวลาแก้ให้ทุกระเบียน ถ้านาฬิกาเครื่องช้ากว่าอีกเครื่อง การแก้หลังได้เห็นของใหม่ก็ยังชนะ  o.mt = กำหนดเอง (งานที่แอพทำอัตโนมัติ)
+const stampOps = ops => { const now = Date.now(); return ops.map(o => { if (o.s === 'meta') return o; const old = get(o.s, o.id)?.mt || 0, d = DEL.get(o.s + '|' + o.id) || 0; return o.v ? { ...o, v: { ...o.v, mt: o.mt ?? Math.max(now, old + 1, d + 1) } } : { ...o, t: Math.max(now, old + 1) }; }); };
+const tombs = ops => ops.filter(o => o.s !== 'meta').flatMap(o => { const k = o.s + '|' + o.id, id = 'del|' + k; return !o.v ? [{ s: 'meta', id, k, v: { id, t: o.t } }] : DEL.has(k) ? [{ s: 'meta', id, k, v: null }] : []; });
+function apply(ops) {
+  const inv = [];
+  for (const o of ops) {
+    if (o.s === 'meta') { inv.push({ s: 'meta', id: 'app', v: { ...S.meta } }); S.meta = { ...DEF_META, ...o.v }; continue; }
+    const m = IDX[o.s], old = m.get(o.id);
+    inv.push({ s: o.s, id: o.id, v: old || null });
+    o.v ? m.set(o.id, o.v) : m.delete(o.id);
+  }
+  for (const s of new Set(ops.map(o => o.s))) if (s !== 'meta') S[s] = [...IDX[s].values()];
+  memo.clear();
+  return inv.reverse();
+}
+const up = (s, v) => ({ s, id: v.id, v });
+const rm = (s, id) => ({ s, id, v: null });
+async function commit(ops, msg, { undo = true, merge = false } = {}) {
+  if (!ops.length) return true;
+  if (!merge) ops = stampOps(ops); const del = tombs(ops), inv = apply(ops);
+  try { await DB.write([...ops, ...del]); } catch (e) {
+    apply(inv); render();
+    toast(e?.name === 'QuotaExceededError' ? 'พื้นที่ในเครื่องเต็ม จึงยังไม่ได้บันทึก ลองลบรูปใบเสร็จเก่าหรือเพิ่มพื้นที่ว่าง' : 'บันทึกไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ ลองอีกครั้ง', { bad: true });
+    return false;
+  }
+  for (const o of del) o.v ? DEL.set(o.k, o.v.t) : DEL.delete(o.k);
+  bus?.postMessage('changed');
+  if (undo) undoOps = inv;
+  render(); if (!merge) SY.touch();
+  if (msg) toast(msg, undo ? { act: 'undo', label: 'เลิกทำ' } : {});
+  if (S.meta.sample && undo && ops.some(o => o.s === 'txns' && o.v)) setTimeout(sampleNudge, 400);
+  return true;
+}
+const setMeta = (o, msg) => commit([{ s: 'meta', id: 'app', v: { ...S.meta, ...o, ...(SHARED.some(k => k in o) ? { mt: Math.max(Date.now(), (S.meta.mt || 0) + 1) } : {}) } }], msg, { undo: false });
+async function undo() {
+  if (!undoOps) return;
+  const o = undoOps; undoOps = null;
+  await commit(o, 'เลิกทำแล้ว', { undo: false });
+}
+async function loadAll() {
+  const r = await Promise.all(STORES.map(s => DB.all(s)));
+  STORES.forEach((s, i) => { if (s === 'meta') S.meta = { ...DEF_META, ...(r[i].find(x => x.id === 'app') || {}) }; else S[s] = r[i]; });
+  DEL.clear(); const m = r[STORES.indexOf('meta')]; for (const x of m) if (x.id.startsWith('del|')) DEL.set(x.id.slice(4), x.t); SY.rec = m.find(x => x.id === 'sync') || null;
+  reindex(); SY.paint();
+}
+
+// ---------- ยอดเงิน ----------
+const byNew = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.created || 0) - (a.created || 0) || (a.id < b.id ? 1 : -1);
+const sorted = () => cached('sorted', () => [...S.txns].sort(byNew));
+// ผลของรายการต่อกระเป๋าหนึ่งใบ
+const effect = (t, wid) => t.type === 'transfer' ? (t.wid2 === wid ? t.amt : 0) - (t.wid === wid ? t.amt : 0) : t.wid === wid ? (t.type === 'income' ? t.amt : -t.amt) : 0;
+const balances = (at = today()) => cached('bal' + at, () => {
+  const b = new Map(S.wallets.map(w => [w.id, w.init || 0]));
+  const add = (id, v) => { if (b.has(id)) b.set(id, b.get(id) + v); };
+  for (const t of S.txns) {
+    if (t.date > at) continue;
+    if (t.type === 'transfer') { add(t.wid, -t.amt); add(t.wid2, t.amt); } else add(t.wid, t.type === 'income' ? t.amt : -t.amt);
+  }
+  return b;
+});
+const netWorth = (at, wid = 'all') => { const b = balances(at); return wid !== 'all' ? b.get(wid) || 0 : sum(S.wallets.filter(w => w.inTotal), w => b.get(w.id)); };
+// รายการที่นับในรายงาน: ไม่รวมโอน หนี้ และรายการที่ผู้ใช้กันออก
+const counted = t => t.type !== 'transfer' && !t.noReport;
+const txIn = (p, wid = 'all') => cached(`in${p.from}${p.to}${wid}`, () => sorted().filter(t => inP(p, t.date) && counted(t) && (wid === 'all' || t.wid === wid)));
+const totals = list => { let inc = 0, exp = 0; for (const t of list) t.type === 'income' ? inc += t.amt : exp += t.amt; return { inc, exp, net: inc - exp }; };
+const byCat = (list, type, parentId = null) => {
+  const m = new Map();
+  for (const t of list) if (t.type === type) {
+    const c = catOf(t), r = rootCat(c); if (parentId && r.id !== parentId) continue;
+    const k = parentId ? c : r; const e = m.get(k.id) || { c: k, v: 0, n: 0 }; e.v += t.amt; e.n++; m.set(k.id, e);
+  }
+  return [...m.values()].sort((a, b) => b.v - a.v);
+};
+
+// ---------- ค่าเฉลี่ยย้อนหลัง ----------
+// n เดือนเต็มก่อนรอบ off (ไม่รวมรอบนั้นเองเพราะอาจยังไม่จบ) ข้ามเดือนก่อนเริ่มจดและเดือนแรกที่จดไม่เต็ม
+function avgBack(n, wid = 'all', off = 0) {
+  if (!n) return null;
+  return cached(`avg${n}|${wid}|${off}`, () => {
+    let first = null; for (const t of S.txns) if (counted(t) && (wid === 'all' || t.wid === wid) && (!first || t.date < first)) first = t.date;
+    const ms = []; if (first) for (let i = 1; i <= n; i++) { const z = period('month', off - i); if (z.from < addDays(first, -6)) break; ms.push(z); }
+    if (!ms.length) return { m: 0 };
+    const ls = ms.map(z => txIn(z, wid)), ts = ls.map(totals), av = k => Math.round(sum(ts, t => t[k]) / ms.length), days = sum(ms, z => diffDays(z.from, z.to) + 1);
+    // รายจ่ายสะสมเฉลี่ย ณ วันที่ i ของรอบ เดือนที่สั้นกว่าใช้ยอดสิ้นเดือนต่อไป
+    const cum = Array(31).fill(0); ls.forEach((l, k) => { for (const t of l) if (t.type === 'expense') for (let i = diffDays(ms[k].from, t.date); i < 31; i++) cum[i] += t.amt; });
+    return { m: ms.length, inc: av('inc'), exp: av('exp'), day: Math.round(sum(ts, t => t.exp) / days), cum: cum.map(v => Math.round(v / ms.length)) };
+  });
+}
+
+// ---------- งบประมาณ ----------
+function budgetInfo(b, ref = today()) {
+  const p = period(b.kind, 0, ref), prev = period(b.kind, -1, ref);
+  const hit = t => t.type === 'expense' && (!b.cids.length || b.cids.includes(t.cid) || b.cids.includes(catOf(t).parent));
+  const spentIn = q => sum(txIn(q).filter(hit), t => t.amt);
+  const spent = spentIn(p);
+  // ยกยอดเฉพาะเมื่องบนี้มีอยู่แล้วตั้งแต่รอบก่อน
+  const carry = b.roll && b.created && b.created <= prev.to ? Math.max(0, b.amt - spentIn(prev)) : 0;
+  const limit = b.amt + carry, days = diffDays(p.from, p.to) + 1, gone = clamp(diffDays(p.from, ref) + 1, 1, days), left = days - gone + 1;
+  const spentToday = sum(txIn({ from: ref, to: ref }).filter(hit), t => t.amt);
+  // รายการก้อนใหญ่ (ตั้งแต่ 10% ของงบ เช่น ค่าเช่า) นับครั้งเดียว ไม่คูณตามจำนวนวัน
+  const fixed = sum(txIn(p).filter(t => hit(t) && t.amt >= limit * .1), t => t.amt), proj = Math.round(fixed + (spent - fixed) / gone * days);
+  const pct = limit ? spent / limit : 0;
+  // เตือนล่วงหน้าเมื่อผ่านช่วงแรกไปแล้วเท่านั้น เพราะวันแรกๆ ค่าคาดการณ์แกว่งมาก
+  const state = spent > limit ? 'over' : pct >= .9 || (gone / days >= .25 && proj > limit * 1.05) ? 'warn' : 'ok';
+  return { p, spent, carry, limit, left, gone, days, proj, pct, state, daily: Math.max(0, Math.floor((limit - spent + spentToday) / left)), remain: limit - spent, hit };
+}
+const budgetName = b => b.name || (b.cids.length ? b.cids.map(i => get('cats', i)?.name).filter(Boolean).join(', ') || 'หมวดที่ลบแล้ว' : 'รายจ่ายทั้งหมด');
+
+// ---------- เป้าหมายออม / หนี้ ----------
+const goalSaved = g => sum(g.log || [], x => x.amt);
+const goalInfo = g => {
+  const saved = goalSaved(g), left = Math.max(0, g.target - saved), done = saved >= g.target;
+  let per = 0; if (g.due && !done) { const d = diffDays(today(), g.due); per = d > 0 ? Math.ceil(left / Math.max(1, Math.ceil(d / 30.44)) / 100) * 100 : left; }
+  return { saved, left, done, per, pct: g.target ? clamp(saved / g.target, 0, 1) : 0 };
+};
+const debtTx = id => sorted().filter(t => t.debtId === id);
+const debtInfo = d => {
+  let total = 0, paid = 0; const out = d.dir === 'lend' ? 'expense' : 'income';
+  for (const t of debtTx(d.id)) t.type === out ? total += t.amt : paid += t.amt;
+  return { total, paid, left: Math.max(0, total - paid), done: total > 0 && paid >= total };
+};
+
+// ---------- รายการประจำ ----------
+const FREQ = { day: 'วัน', week: 'สัปดาห์', month: 'เดือน', year: 'ปี' };
+// ครั้งที่ n นับจากวันเริ่มเสมอ วันที่ 31 จึงไม่เลื่อนไปเรื่อยๆ
+const occ = (r, n) => r.freq === 'day' ? addDays(r.start, n * r.every) : r.freq === 'week' ? addDays(r.start, 7 * n * r.every) : addMonths(r.start, n * r.every * (r.freq === 'year' ? 12 : 1));
+const nextOf = r => { const d = occ(r, r.n || 0); return r.off || (r.end && d > r.end) ? null : d; };
+const recTx = (r, d) => ({ id: `r-${r.id}-${d}`, type: r.type, amt: r.amt, date: d, wid: r.wid, wid2: r.wid2 || null, cid: r.cid || null, note: r.note || '', fx: r.fx || null, recurId: r.id, created: Date.now(), updated: Date.now() });
+async function runRecurs() {
+  const ops = []; let made = 0;
+  for (const r0 of S.recurs) {
+    if (!r0.auto) continue;
+    const r = { ...r0 }; let d, guard = 0;
+    while ((d = nextOf(r)) && d <= today() && guard++ < 1500) { const t = recTx(r, d); if (!get('txns', t.id) && !DEL.has('txns|' + t.id)) { ops.push({ ...up('txns', t), mt: 1 }); made++; } r.n = (r.n || 0) + 1; }
+    if (r.n !== r0.n) ops.push({ ...up('recurs', r), mt: (r0.mt || 0) + 1 });
+  }
+  if (ops.length) await commit(ops, made ? `ลงรายการประจำให้แล้ว ${made} รายการ` : '');
+}
+const dueList = (days = 14) => S.recurs.map(r => ({ r, d: nextOf(r) })).filter(x => x.d && x.d <= addDays(today(), days)).sort((a, b) => a.d < b.d ? -1 : 1);
+
+// ---------- ข้อมูลตัวอย่าง ----------
+function sampleData() {
+  let seed = 20261; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const pick = a => a[Math.floor(rnd() * a.length)], rr = (a, b, st = 5) => Math.round((a + rnd() * (b - a)) / st) * st * 100;
+  const T = today(), start = addMonths(T.slice(0, 8) + '01', -7), tx = []; let k = 0;
+  const add = (date, type, amt, cid, wid, note = '', x = {}) => { if (date <= T) tx.push({ id: 's' + (k++), type, amt, date, wid, wid2: null, cid, note, created: k, updated: k, ...x }); };
+  const W = [
+    { id: 'w-cash', name: 'เงินสด', kind: 'cash', icon: 'banknote', color: 5, init: 350000, inTotal: true, order: 0 },
+    { id: 'w-bank', name: 'บัญชีธนาคาร', kind: 'bank', icon: 'landmark', color: 0, init: 2450000, inTotal: true, order: 1 },
+    { id: 'w-credit', name: 'บัตรเครดิต', kind: 'credit', icon: 'credit-card', color: 6, init: 0, inTotal: true, order: 2 },
+    { id: 'w-save', name: 'เงินออม', kind: 'saving', icon: 'piggy-bank', color: 4, init: 6000000, inTotal: true, order: 3 },
+  ];
+  const food = ['ข้าวมันไก่', 'ก๋วยเตี๋ยวเรือ', 'ข้าวกะเพรา', 'ส้มตำไก่ย่าง', 'ข้าวแกง', 'ข้าวขาหมู'], cafe = ['กาแฟ', 'ชานม', 'ลาเต้เย็น', 'ขนมปัง'];
+  for (let d = start; d <= T; d = addDays(d, 1)) {
+    const D = toDate(d), day = D.getDate(), we = D.getDay() % 6 === 0;
+    add(d, 'expense', rr(50, 95), 'food', 'w-cash', pick(food)); if (rnd() < .75) add(d, 'expense', rr(60, we ? 320 : 140), 'food', rnd() < .5 ? 'w-bank' : 'w-cash', pick(food));
+    if (rnd() < .55) add(d, 'expense', rr(45, 120), 'cafe', 'w-cash', pick(cafe));
+    if (!we && rnd() < .85) add(d, 'expense', rr(32, 94, 2), 'transport', 'w-bank', pick(['บีทีเอส', 'รถเมล์', 'วินมอเตอร์ไซค์']));
+    if (we && rnd() < .55) add(d, 'expense', rr(380, 1250), 'grocery', 'w-credit', pick(['ซูเปอร์มาร์เก็ต', 'ตลาดสด', 'ของใช้ในบ้าน']));
+    if (rnd() < .1) add(d, 'expense', rr(290, 1690, 10), 'shopping', 'w-credit', pick(['เสื้อทำงาน', 'ของออนไลน์', 'รองเท้า']));
+    if (day % 11 === 4) add(d, 'expense', rr(700, 1100, 50), 'fuel', 'w-credit', 'เติมน้ำมัน');
+    if (rnd() < .05) add(d, 'expense', rr(180, 900, 10), pick(['health', 'gift', 'beauty', 'edu']), 'w-bank');
+    if (day === 2) add(d, 'expense', 750000, 'home', 'w-bank', 'ค่าเช่าห้อง');
+    if (day === 5) { add(d, 'expense', rr(1050, 1890, 1), 'bills', 'w-bank', 'ค่าไฟ'); add(d, 'expense', 59900, 'bills', 'w-bank', 'เน็ตบ้าน'); }
+    if (day === 8) add(d, 'expense', 41900, 'fun', 'w-credit', 'สตรีมมิงรายเดือน #สมาชิก');
+    if (day === 1) { add(d, 'income', 3200000, 'salary', 'w-bank', 'เงินเดือน'); add(d, 'transfer', 400000, null, 'w-bank', 'ออมก่อนใช้', { wid2: 'w-save' }); add(d, 'transfer', 700000, null, 'w-bank', 'จ่ายบัตรเครดิต', { wid2: 'w-credit' }); }
+    if (day % 10 === 3) add(d, 'transfer', 300000, null, 'w-bank', 'ถอนเงินสด', { wid2: 'w-cash' });
+    if (day === 16 && rnd() < .7) add(d, 'income', rr(2500, 7500, 500), 'side', 'w-bank', 'งานฟรีแลนซ์');
+  }
+  add(addDays(T, -34), 'expense', 638000, 'travel', 'w-credit', 'ที่พักและตั๋วไปเชียงใหม่ #เชียงใหม่');
+  add(addDays(T, -20), 'expense', 200000, null, 'w-bank', 'ให้ต้นยืม', { debtId: 'd1', noReport: true }); add(addDays(T, -6), 'income', 50000, null, 'w-bank', 'ต้นคืนงวดแรก', { debtId: 'd1', noReport: true });
+  const c0 = start; const nx = (day) => { const p = T.slice(0, 8) + p2(day); return p > T ? p : addMonths(p, 1); };
+  return {
+    wallets: W, cats: defaultCats(), txns: tx, files: [],
+    budgets: [{ id: 'b1', cids: [], amt: 2800000, kind: 'month', roll: false, created: c0 }, { id: 'b2', cids: ['food'], amt: 950000, kind: 'month', roll: false, created: c0 }, { id: 'b3', cids: ['shopping'], amt: 300000, kind: 'month', roll: true, created: c0 }, { id: 'b4', cids: ['transport'], amt: 350000, kind: 'month', roll: false, created: c0 }],
+    goals: [{ id: 'g1', name: 'เงินสำรองฉุกเฉิน', target: 10000000, due: addMonths(T, 8), icon: 'umbrella', color: 0, log: [{ date: start, amt: 4500000 }, { date: addMonths(T, -2), amt: 1200000 }] }, { id: 'g2', name: 'เที่ยวญี่ปุ่น', target: 4500000, due: addMonths(T, 5), icon: 'plane', color: 1, log: [{ date: addMonths(T, -3), amt: 900000 }, { date: addMonths(T, -1), amt: 500000 }] }],
+    debts: [{ id: 'd1', dir: 'lend', person: 'ต้น', due: addDays(T, 24), note: '' }],
+    recurs: [{ id: 'r1', type: 'expense', amt: 750000, cid: 'home', wid: 'w-bank', note: 'ค่าเช่าห้อง', freq: 'month', every: 1, start: nx(2), n: 0, auto: true }, { id: 'r2', type: 'expense', amt: 41900, cid: 'fun', wid: 'w-credit', note: 'สตรีมมิงรายเดือน #สมาชิก', freq: 'month', every: 1, start: nx(8), n: 0, auto: true }, { id: 'r3', type: 'income', amt: 3200000, cid: 'salary', wid: 'w-bank', note: 'เงินเดือน', freq: 'month', every: 1, start: nx(1), n: 0, auto: true }, { id: 'r4', type: 'expense', amt: 120000, cid: 'insure', wid: 'w-bank', note: 'เบี้ยประกัน', freq: 'month', every: 1, start: addDays(T, 1), n: 0, auto: false }],
+  };
+}
+// แทนที่ข้อมูลทั้งหมด (เริ่มใหม่ / ตัวอย่าง / กู้คืน)
+async function replaceAll(d, meta) {
+  const ops = []; for (const s of STORES) if (s !== 'meta') for (const v of d[s] || []) ops.push(up(s, v));
+  const m = { ...DEF_META, ...meta, id: 'app' }; ops.push(up('meta', m));
+  await DB.write(ops, true); DEL.clear(); SY.rec = null; GD.tok = null; // ข้อมูลชุดใหม่ เลิกซิงก์ไว้ก่อน สำเนาใน Drive ไม่ถูกแตะ
+  for (const s of STORES) if (s !== 'meta') S[s] = [...(d[s] || [])];
+  S.meta = m; undoOps = null; reindex(); SY.paint(); bus?.postMessage('changed');
+}
