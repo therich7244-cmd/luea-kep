@@ -30,9 +30,9 @@ const walHTML = plan => { const a = [...plan.wnames.values()].filter(x => x.how 
 const shiftHTML = (a, hold) => { if (!a.length) return ''; const b = balances(); return `<label class="tog"><input type="checkbox" id="im-h"${hold ? ' checked' : ''}><i></i><span>คงยอดกระเป๋าวันนี้ไว้เท่าเดิม<small>${a.map(({ w, d }) => hold ? `${esc(w.name)} คงที่ ${money(b.get(w.id), { raw: true })}` : `${esc(w.name)} จาก ${money(b.get(w.id), { raw: true })} จะเป็น ${money(b.get(w.id) + d, { raw: true })}`).join(' · ')}</small></span></label>`; };
 
 // หมวดที่บันทึกชี้ไปอย่างชัดเจน: มีคำใบ้ยาวพอ และชี้ไปกลุ่มหมวดเดียว  คำอังกฤษต้องตรงทั้งคำ
-function noteHits(note, type) {
+function noteHits(note, type, skip = null) {
   const q = note.toLowerCase(), out = new Map();
-  for (const c of S.cats) if (!c.off && c.type === type) for (const k of [c.name, ...(c.kw || '').split(/\s+/), ...(MORE_KW[c.id] || '').split(' ')]) {
+  for (const c of S.cats) if (!c.off && c.type === type && c.id !== skip) for (const k of [c.name, ...(c.kw || '').split(/\s+/), ...(MORE_KW[c.id] || '').split(' ')]) {
     const w = k.toLowerCase(); if (w.length < 2 || !q.includes(w) || (/^[\x20-\x7e]+$/.test(w) && !new RegExp(`(?:^|[^a-z0-9])${rx(w)}(?:$|[^a-z0-9])`).test(q))) continue;
     const r = rootCat(c).id, o = out.get(r); if (!o || w.length > o.len) out.set(r, { id: c.id, len: w.length });
   }

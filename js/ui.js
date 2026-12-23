@@ -29,7 +29,7 @@ const opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${Str
 const seg = (act, list, cur) => `<div class="seg" role="group">${list.map(([v, l]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
 const empty = (ic, title, text, btn = '') => `<div class="empty">${icon(ic)}<h3>${title}</h3><p>${text}</p>${btn}</div>`;
 const swatches = cur => `<div class="sw" role="radiogroup" aria-label="สี">${COLORS.map((_, i) => `<label style="--c:${color(i)}"><input type="radio" name="color" value="${i}"${i === (cur | 0) ? ' checked' : ''} aria-label="สีที่ ${i + 1}"><i></i></label>`).join('')}</div>`;
-// ตัวเลือกไอคอน: เลือกกลุ่มก่อน แล้วเห็นทีละ 20 ตัว หรือค้นหาข้ามทุกกลุ่ม; start = กลุ่มที่เปิดไว้ ถ้าไม่ระบุใช้กลุ่มของไอคอนปัจจุบัน
+// ตัวเลือกไอคอน: เลือกกลุ่มก่อน แล้วเห็นทีละ 40 ตัว หรือค้นหาข้ามทุกกลุ่ม; start = กลุ่มที่เปิดไว้ ถ้าไม่ระบุใช้กลุ่มของไอคอนปัจจุบัน
 const iconName = n => ICON_GROUPS.map(g => g[3][n]).find(Boolean)?.split(' ')[0] || '';
 const iconGrid = (cur, col, start) => {
   const on = start || ICON_GROUPS.find(g => g[3][cur])?.[0] || ICON_GROUPS[0][0];

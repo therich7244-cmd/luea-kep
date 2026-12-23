@@ -145,3 +145,4 @@ dialog{border:0;padding:0;color:inherit}.sheet{background:var(--card);width:100%
 /* ซิงก์ (js/sync.js) */
 .brk{overflow-wrap:anywhere}#sync-b[hidden]{display:none}.top #sync-b{order:1}.top [aria-label="เพิ่มเติม"]{order:2}.sy-busy .i{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.sy-tap,.sy-err,.sy-wait{position:relative}.sy-tap::after,.sy-err::after{content:"";position:absolute;right:8px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--coin);border:2px solid var(--brand)}
 .top .logo{white-space:nowrap;flex:none}@media(max-width:420px){.top:has(#sync-b:not([hidden])){gap:2px}.top:has(#sync-b:not([hidden])) .logo{gap:6px}.top:has(#sync-b:not([hidden])) .chip{padding-inline:10px}}
+.td{display:grid;gap:12px}.td>p,.td .fixc{margin:0}
