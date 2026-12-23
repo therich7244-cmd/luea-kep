@@ -44,7 +44,8 @@
 2. ที่ **Google Auth Platform** ใส่ชื่อแอพและอีเมลติดต่อ เลือกผู้ใช้แบบ External และเพิ่มสิทธิ์ `https://www.googleapis.com/auth/drive.appdata`
 3. ที่ **Clients** สร้าง OAuth client ชนิด Web application ใส่ที่อยู่เว็บใน **Authorized JavaScript origins** (เช่น `https://ชื่อเว็บ.pages.dev` ไม่มี `/` ท้าย)
 4. คัดลอก Client ID ไปใส่ใน `js/config.js` แล้วเปลี่ยนเลขรุ่น
-5. ทดลองกับบัญชีตัวเอง แล้วกด **Publish app** ที่หน้า Audience (โหมด Testing รับได้เฉพาะรายชื่อที่เพิ่มไว้ สูงสุด 100 คน และสิทธิ์หมดอายุใน 7 วัน)
+5. ที่ **Branding** ใส่หน้าแรก `about.html` นโยบาย `privacy.html` ข้อตกลง `terms.html` และโดเมนของเว็บ ถ้าใช้ `github.io` Google อาจไม่รับโดเมน ต้องใช้โดเมนของตัวเอง
+6. ทดลองกับบัญชีตัวเอง แล้วกด **Publish app** ที่หน้า Audience (โหมด Testing รับได้เฉพาะรายชื่อที่เพิ่มไว้ สูงสุด 100 คน และสิทธิ์หมดอายุใน 7 วัน)
 
 Client ID ไม่ใช่ความลับ ห้ามใส่ Client secret ลงในแอพ
 

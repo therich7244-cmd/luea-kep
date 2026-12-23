@@ -167,8 +167,8 @@ Object.assign(A, {
   syncNow: () => SY.tap(),
   syncOn: () => {
     const can = GD.can();
-    if (can && S.meta.sample) return toast('ตอนนี้เป็นข้อมูลตัวอย่าง กด “เริ่มจดของจริง” ก่อนเปิดซิงก์', { bad: true });
-    const d = sheet({ title: 'ซิงก์ผ่าน Google Drive', body: `<ul class="how"><li><b>เก็บที่ไหน</b> พื้นที่ซ่อนของแอพใน Google Drive ของคุณ แอพเปิดดูไฟล์อื่นใน Drive ไม่ได้</li><li><b>ใครเห็น</b> คุณคนเดียว ผู้ทำแอพไม่มีเซิร์ฟเวอร์และมองไม่เห็นข้อมูล</li><li><b>จดพร้อมกันสองเครื่อง</b> รายการของทั้งสองเครื่องอยู่ครบ ถ้าแก้รายการเดียวกัน จะใช้อันที่แก้ทีหลัง</li><li><b>ไม่มีเน็ต</b> จดได้ตามปกติ แล้วค่อยซิงก์ทีหลัง</li><li><b>เครื่องที่สอง</b> เปิดซิงก์ด้วยบัญชี Google เดียวกัน แล้วตรวจยอดตั้งต้นของกระเป๋าอีกครั้ง</li></ul><p class="mut">รหัสล็อก ธีม และการซ่อนยอดเงิน ตั้งแยกกันแต่ละเครื่อง</p>`, foot: `<button class="btn pri" id="sy-go" disabled>${icon('cloud')}เลือกบัญชี Google</button>` });
+    if (can && S.meta.sample) return toast('ตอนนี้เป็นข้อมูลตัวอย่าง กด “เริ่มใช้งานจริง” ก่อนเปิดซิงก์', { bad: true });
+    const d = sheet({ title: 'ซิงก์ผ่าน Google Drive', body: `<ul class="how"><li><b>เก็บที่ไหน</b> พื้นที่ซ่อนของแอพใน Google Drive ของคุณ แอพเปิดดูไฟล์อื่นใน Drive ไม่ได้</li><li><b>ใครเห็น</b> คุณคนเดียว ผู้ทำแอพไม่มีเซิร์ฟเวอร์และมองไม่เห็นข้อมูล</li><li><b>จดพร้อมกันสองเครื่อง</b> รายการของทั้งสองเครื่องอยู่ครบ ถ้าแก้รายการเดียวกัน จะใช้อันที่แก้ทีหลัง</li><li><b>ไม่มีเน็ต</b> จดได้ตามปกติ แล้วค่อยซิงก์ทีหลัง</li><li><b>เครื่องที่สอง</b> เปิดซิงก์ด้วยบัญชี Google เดียวกัน แล้วตรวจยอดตั้งต้นของกระเป๋าอีกครั้ง</li></ul><p class="mut">รหัสล็อก ธีม และการซ่อนยอดเงิน ตั้งแยกกันแต่ละเครื่อง · <a href="privacy.html" target="_blank" rel="noopener">นโยบายความเป็นส่วนตัว</a></p>`, foot: `<button class="btn pri" id="sy-go" disabled>${icon('cloud')}เลือกบัญชี Google</button>` });
     const b = $('#sy-go', d); if (!can) { b.innerHTML = 'เข้าใจแล้ว'; b.disabled = false; b.onclick = () => d.close(); return; }
     GD.load().then(() => { b.disabled = false; }, () => SY.fail('net'));
     b.onclick = async () => {
