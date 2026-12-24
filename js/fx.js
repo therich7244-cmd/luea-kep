@@ -56,7 +56,7 @@ const cleanFx = x => x && Object.hasOwn(CUR, x.c) && Number.isSafeInteger(x.a) &
 function pickCur(cur) {
   return new Promise(ok => {
     let out = null; const b = FX.base(), rec = FX.recent(), all = [b, ...rec.filter(c => c !== b), ...Object.keys(CUR).filter(c => c !== b && !rec.includes(c))];
-    const d = sheet({ title: 'เลือกสกุลเงิน', body: `<div class="search">${icon('search')}<input type="search" id="cur-q" placeholder="ค้นหา เช่น เยน หรือ JPY" aria-label="ค้นหาสกุลเงิน"></div><div class="rows" id="cur-l"></div>`, onClose: () => ok(out) });
+    const d = sheet({ title: 'เลือกสกุลเงิน', body: `<div class="search">${icon('search')}<input type="search" id="cur-q" placeholder="ค้นหา เช่น เยน หรือ JPY" aria-label="ค้นหาสกุลเงิน">${clearBtn()}</div><div class="rows" id="cur-l"></div>`, onClose: () => ok(out) });
     const draw = () => { const q = $('#cur-q', d).value.trim().toLowerCase(); $('#cur-l', d).innerHTML = all.filter(c => !q || `${c} ${CUR[c][0]} ${CUR[c][2]}`.toLowerCase().includes(q)).map(c => `<button class="row" data-id="${c}" aria-pressed="${c === cur}"><span class="cc">${c}</span><span class="grow"><b>${CUR[c][0]}</b><small>${c === b ? 'สกุลหลัก' : rateText(c, FX.peek(c).r)}</small></span>${c === cur ? icon('check') : ''}</button>`).join('') || '<p class="hint">ไม่พบสกุลเงินนี้</p>'; };
     draw(); $('#cur-q', d).oninput = draw; $('#cur-l', d).onclick = e => { const x = e.target.closest('[data-id]'); if (x) { out = x.dataset.id; d.close(); } };
   });
