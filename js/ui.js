@@ -226,7 +226,7 @@ function txForm(init = {}) {
   d.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target === amt || e.target === note)) { e.preventDefault(); ok(false); } });
   $('#tx-del', d)?.addEventListener('click', () => { d.close(); delTx([f.id]); });
   $('#tx-mic', d)?.addEventListener('click', () => voiceTo(() => $('#tx-mic', d), () => note, t => { const { miss, debt, ...r } = parseLine(t, { one: true })[0] || {}; if (!r.amt && !r.note) return; if (debt || r.type === 'transfer' && !r.wid2) { note.value = f.note = t; return note.oninput(); } const wid = r.wid || f.wid; d.close(); txForm({ ...r, wid, x: r.amt ? num(r.amt).replace(/,/g, '') : '' }); }));
-  $('#tx-dup', d)?.addEventListener('click', () => { d.close(); txForm({ ...old, id: undefined, fileId: null, recurId: null, date: today(), x: num(old.amt).replace(/,/g, '') }); });
+  $('#tx-dup', d)?.addEventListener('click', () => { d.close(); dupTx(old); });
   amt.focus();
 }
 const delTx = ids => { const ts = ids.map(i => get('txns', i)).filter(Boolean), gone = new Set(ids); return commit([...ts.map(t => rm('txns', t.id)), ...ts.filter(t => t.fileId && !S.txns.some(x => !gone.has(x.id) && x.fileId === t.fileId)).map(t => rm('files', t.fileId))], ts.length > 1 ? `ลบแล้ว ${ts.length} รายการ` : 'ลบรายการแล้ว'); };
