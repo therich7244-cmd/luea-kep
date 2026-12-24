@@ -4,10 +4,15 @@ const CATSORTS = [['manual', 'จัดเอง'], ['name1', 'ตัวอั�
 const catSort = () => CATSORTS.some(x => x[0] === ui.catSort) ? ui.catSort : 'manual';
 ui.catSort = store.get('catSort') || 'manual';
 C.catSort = v => { ui.catSort = v; store.set('catSort', v); render(); };
-// หมวดหลักเรียงกันเอง หมวดย่อยเรียงกันเองใต้หมวดหลักเดิม
+// ย่อหมวดย่อยไว้ใต้หมวดหลัก จำแยกแต่ละเครื่อง
+ui.catFold = new Set(store.get('catFold') || []);
+const setFold = (ids, on) => { for (const i of ids) on ? ui.catFold.add(i) : ui.catFold.delete(i); store.set('catFold', [...ui.catFold].filter(i => get('cats', i))); render(); };
+A.catFold = el => setFold([el.dataset.id], !ui.catFold.has(el.dataset.id));
+A.foldAll = el => setFold(catsBy(ui.catTab === 'income' ? 'income' : 'expense').filter(c => c.parent).map(c => c.parent), el.dataset.v === '1');
+// หมวดหลักเรียงกันเอง (ความถี่นับรวมหมวดย่อย) หมวดย่อยเรียงกันเองใต้หมวดหลักเดิม
 function catView(type, cnt) {
   const s = catSort(), tree = catTree(type); if (s === 'manual') return tree;
-  const d = s.endsWith('-1') ? -1 : 1, name = (a, b) => a.name.localeCompare(b.name, 'th', { numeric: true, sensitivity: 'base' }), by = s.startsWith('name') ? (a, b) => name(a, b) * d : (a, b) => cnt(b.id) - cnt(a.id) || name(a, b);
+  const all = id => cnt(id) + sum(tree.filter(x => x.parent === id), x => cnt(x.id)), d = s.endsWith('-1') ? -1 : 1, name = (a, b) => a.name.localeCompare(b.name, 'th', { numeric: true, sensitivity: 'base' }), by = s.startsWith('name') ? (a, b) => name(a, b) * d : (a, b) => all(b.id) - all(a.id) || name(a, b);
   const has = new Set(tree.map(c => c.id)), root = c => !c.parent || !has.has(c.parent);
   return tree.filter(root).sort(by).flatMap(c => [c, ...tree.filter(x => !root(x) && x.parent === c.id).sort(by)]);
 }
