@@ -59,6 +59,8 @@ const catOf = t => t.type === 'transfer' ? TRCAT : t.debtId ? DEBTCAT : get('cat
 const walOf = id => get('wallets', id) || NOWAL;
 const rootCat = c => (c.parent && get('cats', c.parent)) || c;
 const catsBy = type => S.cats.filter(c => c.type === type && !c.off).sort((a, b) => a.order - b.order);
+// หมวดใหม่ต่อท้ายหมวดชนิดเดียวกันเสมอ
+const STEP = 1000, nextOrder = type => Math.max(-STEP, ...S.cats.filter(c => c.type === type).map(c => +c.order || 0)) + STEP;
 // เรียงแบบหมวดแม่ตามด้วยหมวดย่อย
 const catTree = type => { const a = catsBy(type); return a.filter(c => !c.parent || !a.some(p => p.id === c.parent)).flatMap(c => [c, ...a.filter(x => x.parent === c.id)]); };
 const wallets = (withOff = false) => S.wallets.filter(w => withOff || !w.off).sort((a, b) => a.order - b.order);

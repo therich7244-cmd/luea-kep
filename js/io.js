@@ -135,7 +135,7 @@ function planImport(rows, { at, map, order, names = {}, wals = {} }, walletId) {
     if (!e) { const c = S.cats.find(x => x.type === type && norm(x.name) === norm(name)), a = c ? null : aliasCat(name, type), def = c?.id || a?.id || 'new', to = names[k] && (names[k] === 'new' || get('cats', names[k])) ? names[k] : def; e = { k, name, type, how: c ? 'same' : a ? 'alias' : 'new', def, to, sub: !!a?.sub, n: 0 }; out.names.set(k, e); }
     e.n++; if (e.sub && e.to === e.def && !t.note) { t.note = name; t.blank = true; }
     if (e.to !== 'new') { if (/^(uncategorized|ไม่มีหมวดหมู่|ไม่ได้จัดหมวดหมู่)$/i.test(name) && e.to === e.def && t.note) { t.auto = true; return guess(t.note, type); } return e.to; }
-    if (!out.cats.has(k)) out.cats.set(k, { id: uid(), name: name.slice(0, 60), type, icon: guessIcon(name, type), color: out.cats.size % 8, kw: '', parent: null, order: 100 + out.cats.size });
+    if (!out.cats.has(k)) out.cats.set(k, { id: uid(), name: name.slice(0, 60), type, icon: guessIcon(name, type), color: out.cats.size % 8, kw: '', parent: null, order: nextOrder(type) + out.cats.size });
     return out.cats.get(k).id;
   };
   // ไม่มีคอลัมน์ประเภท: ดูจากเครื่องหมายลบ ถ้าทั้งไฟล์ไม่มียอดติดลบเลย ให้ดูจากชื่อหมวด

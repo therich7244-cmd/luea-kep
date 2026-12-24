@@ -244,7 +244,7 @@ function formSheet({ title, body, del, onSave }) {
   });
 }
 function editCat(id, type = 'expense') {
-  const c = id ? get('cats', id) : { name: '', type, icon: 'tag', color: 0, kw: '', parent: null, order: 200 + S.cats.length }, kids = S.cats.filter(x => x.parent === id && id);
+  const c = id ? get('cats', id) : { name: '', type, icon: 'tag', color: 0, kw: '', parent: null, order: nextOrder(type) }, kids = S.cats.filter(x => x.parent === id && id);
   return formSheet({
     title: id ? 'แก้ไขหมวด' : `หมวด${TYPES[type]}ใหม่`,
     body: field('ชื่อหมวด', `<span class="cx"><input name="name" maxlength="60" value="${esc(c.name)}" placeholder="เช่น ค่าเรียนพิเศษ">${clearBtn(1)}</span>`) + (kids.length ? '' : field('อยู่ใต้หมวด', `<select name="parent">${opts([['', 'ไม่มี (เป็นหมวดหลัก)'], ...catsBy(c.type).filter(x => !x.parent && x.id !== id).map(x => [x.id, x.name])], c.parent || '')}</select>`)) + field('คำที่ช่วยเดาหมวดนี้', `<span class="cx"><input name="kw" maxlength="500" value="${esc(c.kw || '')}" placeholder="เว้นวรรคระหว่างคำ">${clearBtn(1)}</span>`, 'เมื่อบันทึกมีคำเหล่านี้ แอพจะเลือกหมวดนี้ให้') + `<div class="fld"><span>สี</span>${swatches(c.color)}</div><div class="fld"><span>ไอคอน</span>${iconGrid(c.icon, c.color, id ? '' : c.type === 'income' ? 'income' : 'food')}</div>`,
