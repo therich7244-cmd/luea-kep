@@ -1,6 +1,6 @@
 // เครื่องมือพื้นฐาน: ตัวเลข วันที่ ช่วงเวลา เครื่องคิดเลข
 'use strict';
-const APP = { name: 'เหลือเก็บ', id: 'luea-kep', version: '2.6.0', date: '2026-12-24', schema: 1 };
+const APP = { name: 'เหลือเก็บ', id: 'luea-kep', version: '2.7.0', date: '2026-12-24', schema: 1 };
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];

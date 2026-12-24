@@ -87,5 +87,5 @@ V.fx = () => {
 C.trip = v => { setMeta({ trip: v || null }, v ? `เปิดโหมดเดินทาง ยอดที่พิมพ์จะเป็น ${v}` : 'ปิดโหมดเดินทางแล้ว'); if (v) FX.want(); };
 A.tripOff = () => C.trip('');
 A.fxGet = async el => { if (inClaude()) return toast('หน้าตัวอย่างนี้ต่ออินเทอร์เน็ตไม่ได้ เมื่อขึ้นเว็บจริงปุ่มนี้จะดึงอัตราล่าสุดให้'); el.disabled = true; const ok = await FX.want(today(), true); render(); toast(ok ? 'ได้อัตราล่าสุดแล้ว' : 'ดึงอัตราไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง', { bad: !ok }); };
-A.fxList = el => { ui.f = { ...freshFilter(), kind: 'all', q: el.dataset.id }; go('list'); };
+A.fxList = el => jump({ kind: 'all', q: el.dataset.id });
 const tripBar = () => FX.trip() ? `<div class="note-bar">${icon('plane')}<span>โหมดเดินทาง: ยอดที่พิมพ์เป็น ${FX.trip()} (${rateText(FX.trip(), FX.peek(FX.trip()).r)})</span><button data-act="tripOff">ปิด</button></div>` : '';

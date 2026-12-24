@@ -101,4 +101,4 @@ function splitSheet({ total, type, cid, unit, parts }) {
 const tagsOf = note => [...new Set((note || '').match(/#[^\s#,]+/g) || [])];
 const tagSums = list => { const m = new Map(); for (const t of list) for (const g of tagsOf(t.note)) { const e = m.get(g) || { g, n: 0, exp: 0, inc: 0 }; e.n++; e[t.type === 'income' ? 'inc' : 'exp'] += t.amt; m.set(g, e); } return [...m.values()].sort((a, b) => b.exp + b.inc - a.exp - a.inc); };
 const tagCard = (list, label) => { const a = tagSums(list).slice(0, 12); return a.length ? card('แท็กและทริป', `<div class="rows">${a.map(x => `<button class="row" data-act="tag" data-id="${esc(x.g)}">${bubble({ icon: 'tag', color: 6 })}<span class="grow"><b>${esc(x.g)}</b><small>${x.n} รายการ</small></span><b class="n ${x.exp ? 'ex' : 'in'}">${money(x.exp || x.inc)}</b></button>`).join('')}</div>`, { sub: `${label} · แตะเพื่อดูทุกช่วงเวลา` }) : ''; };
-A.tag = el => { ui.f = { ...freshFilter(), kind: 'all', q: el.dataset.id }; go('list'); };
+A.tag = el => jump({ kind: 'all', q: el.dataset.id });

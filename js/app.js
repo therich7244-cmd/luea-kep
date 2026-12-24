@@ -18,7 +18,7 @@ function render(top = false) {
   if (fid) { const e = document.getElementById(fid); if (e && e !== document.activeElement && !(e.tagName === 'SELECT' && matchMedia('(pointer:coarse)').matches)) { // จอสัมผัส: โฟกัสช่องเลือกซ้ำทำให้รายการที่ลอยอยู่เปิดอีกครั้งบน iPhone
     e.focus({ preventScroll: true }); if (e.type === 'search') e.setSelectionRange(e.value.length, e.value.length); } }
 }
-function route() { let r = location.hash.slice(1); if (r === 'add') { history.replaceState(null, '', '#overview'); r = 'overview'; if (S.wallets.length && !S.meta.pin) setTimeout(() => document.querySelector('dialog[open]') || A.add({ dataset: {} }), 60); } if (r && !V[r]) return; if (r !== 'list') ui.sel = null; ui.route = r || 'overview'; render(true); }
+function route() { let r = location.hash.slice(1); if (r === 'add') { history.replaceState(null, '', '#overview'); r = 'overview'; if (S.wallets.length && !S.meta.pin) setTimeout(() => document.querySelector('dialog[open]') || A.add({ dataset: {} }), 60); } if (r && !V[r]) return; if (r !== 'list') ui.sel = null; ui.route = r || 'overview'; const k = ui.route !== 'list' && ui.back; if (k) { ui.back = null; if (k.r === ui.route) { ui.f = k.f; ui.wallet = k.wallet; } } render(true); if (k && k.r === ui.route) scrollTo(0, k.y); }
 
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && A[el.dataset.act]) { if (el.tagName !== 'A') e.preventDefault(); A[el.dataset.act](el, e); } });
 document.addEventListener('change', e => { const c = e.target.dataset.ch, f = e.target.dataset.file; if (c && C[c]) C[c](e.target.value); if (f && e.target.files[0]) { A[f](e.target.files[0]); e.target.value = ''; } });
