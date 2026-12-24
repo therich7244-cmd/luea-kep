@@ -63,16 +63,22 @@ function calendar({ value, title = 'เลือกวันที่', optional
     let out = null, cur = isISO(value) ? value : today();
     const T = today(), d = sheet({ title, cls: 'cal', body: '<div id="cal-b"></div>', foot: `${optional ? '<button class="btn" id="cal-x">ไม่ใส่วันที่</button>' : ''}<button class="btn pri" id="cal-ok">${icon('check')}ใช้วันที่นี้</button>`, onClose: () => ok(out) });
     const done = v => { out = v; d.close(); };
-    const draw = focus => {
-      const c = toDate(cur), y = c.getFullYear(), m = c.getMonth(), first = iso(new Date(y, m, 1)), n = new Date(y, m + 1, 0).getDate(), pad = (toDate(first).getDay() - S.meta.weekStart + 7) % 7, y0 = Math.min(y, new Date().getFullYear() - 80), y1 = Math.max(y, new Date().getFullYear() + 30);
-      $('#cal-b', d).innerHTML = `<p class="cal-t" aria-live="polite"><b>วัน${DOWL[c.getDay()]}ที่ ${c.getDate()} ${MONTH[m]}</b><span>พ.ศ. ${y + 543} · ค.ศ. ${y}</span></p>
-        <div class="cal-h"><button class="ib" data-m="-1" aria-label="เดือนก่อน">${icon('chevron-left')}</button><select id="cal-m" aria-label="เดือน">${opts(MONTH.map((x, i) => [i, x]), m)}</select><select id="cal-y" aria-label="ปี พ.ศ. (ค.ศ.)">${opts(Array.from({ length: y1 - y0 + 1 }, (_, i) => [y1 - i, both(y1 - i)]), y)}</select><button class="ib" data-m="1" aria-label="เดือนถัดไป">${icon('chevron-right')}</button></div>
-        <div class="cal-g">${Array.from({ length: 7 }, (_, i) => `<i>${DOW[(i + S.meta.weekStart) % 7]}</i>`).join('')}${'<span></span>'.repeat(pad)}${Array.from({ length: n }, (_, i) => { const v = addDays(first, i); return `<button data-v="${v}" aria-pressed="${v === cur}" tabindex="${v === cur ? 0 : -1}"${v === T ? ' class="now"' : ''} aria-label="${fBoth(v)}">${i + 1}</button>`; }).join('')}</div>
+    // ช่องเดือนและปีสร้างครั้งเดียวแล้วใช้ตัวเดิมตลอด: บน iPhone ถ้าสร้างใหม่หรือสั่งโฟกัสหลังเลือก รายการที่ลอยอยู่จะเปิดซ้ำ
+    $('#cal-b', d).innerHTML = `<p class="cal-t" aria-live="polite"></p>
+        <div class="cal-h"><button class="ib" data-m="-1" aria-label="เดือนก่อน">${icon('chevron-left')}</button><select id="cal-m" aria-label="เดือน">${opts(MONTH.map((x, i) => [i, x]), -1)}</select><select id="cal-y" aria-label="ปี พ.ศ. (ค.ศ.)"></select><button class="ib" data-m="1" aria-label="เดือนถัดไป">${icon('chevron-right')}</button></div>
+        <div class="cal-g"></div>
         <div class="chips">${[['วันนี้', 0], ['เมื่อวาน', -1], ['พรุ่งนี้', 1]].map(([l, k]) => `<button class="chip" data-q="${addDays(T, k)}">${l}</button>`).join('')}</div>`;
-      $('#cal-m', d).onchange = e => { cur = addMonths(cur, +e.target.value - m); draw(); $('#cal-m', d).focus(); }; $('#cal-y', d).onchange = e => { cur = addMonths(cur, (+e.target.value - y) * 12); draw(); $('#cal-y', d).focus(); };
+    const sm = $('#cal-m', d), sy = $('#cal-y', d), Y = new Date().getFullYear();
+    const draw = focus => {
+      const c = toDate(cur), y = c.getFullYear(), m = c.getMonth(), first = iso(new Date(y, m, 1)), n = new Date(y, m + 1, 0).getDate(), pad = (toDate(first).getDay() - S.meta.weekStart + 7) % 7;
+      if (![...sy.options].some(o => +o.value === y)) { const y0 = Math.min(y, Y - 80), y1 = Math.max(y, Y + 30); sy.innerHTML = opts(Array.from({ length: y1 - y0 + 1 }, (_, i) => [y1 - i, both(y1 - i)]), y); }
+      sm.value = m; sy.value = y;
+      $('.cal-t', d).innerHTML = `<b>วัน${DOWL[c.getDay()]}ที่ ${c.getDate()} ${MONTH[m]}</b><span>พ.ศ. ${y + 543} · ค.ศ. ${y}</span>`;
+      $('.cal-g', d).innerHTML = `${Array.from({ length: 7 }, (_, i) => `<i>${DOW[(i + S.meta.weekStart) % 7]}</i>`).join('')}${'<span></span>'.repeat(pad)}${Array.from({ length: n }, (_, i) => { const v = addDays(first, i); return `<button data-v="${v}" aria-pressed="${v === cur}" tabindex="${v === cur ? 0 : -1}"${v === T ? ' class="now"' : ''} aria-label="${fBoth(v)}">${i + 1}</button>`; }).join('')}`;
       if (focus) $('.cal-g [aria-pressed=true]', d).focus();
     };
-    d.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v) { if (b.dataset.v === cur && e.detail === 2) return done(cur); cur = b.dataset.v; draw(true); } else if (b.dataset.m) { const k = b.dataset.m; cur = addMonths(cur, +k); draw(); $(`[data-m="${k}"]`, d).focus(); } else if (b.dataset.q) done(b.dataset.q); });
+    sm.onchange = () => { cur = addMonths(cur, +sm.value - toDate(cur).getMonth()); draw(); }; sy.onchange = () => { cur = addMonths(cur, (+sy.value - toDate(cur).getFullYear()) * 12); draw(); };
+    d.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v) { if (b.dataset.v === cur && e.detail === 2) return done(cur); cur = b.dataset.v; draw(true); } else if (b.dataset.m) { cur = addMonths(cur, +b.dataset.m); draw(); } else if (b.dataset.q) done(b.dataset.q); });
     d.addEventListener('keydown', e => { if (!e.target.dataset.v) return; const k = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]; if (k) { e.preventDefault(); cur = addDays(cur, k); draw(true); } else if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); cur = addMonths(cur, e.key === 'PageUp' ? -1 : 1); draw(true); } else if (e.key === 'Enter') { e.preventDefault(); done(cur); } });
     $('#cal-ok', d).onclick = () => done(cur); $('#cal-x', d)?.addEventListener('click', () => done('')); draw(true);
   });

@@ -15,7 +15,8 @@ function render(top = false) {
   $('#wal-btn').hidden = !['overview', 'list', 'reports'].includes(r);
   $$('[data-r]').forEach(a => a.setAttribute('aria-current', a.dataset.r === r || (a.dataset.tab && a.dataset.r === 'budgets' && inPlan(r)) ? 'page' : 'false'));
   v.mount?.(); AN.run(); scrollTo(0, top === true ? 0 : y);
-  if (fid) { const e = document.getElementById(fid); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (e.type === 'search') e.setSelectionRange(e.value.length, e.value.length); } }
+  if (fid) { const e = document.getElementById(fid); if (e && e !== document.activeElement && !(e.tagName === 'SELECT' && matchMedia('(pointer:coarse)').matches)) { // จอสัมผัส: โฟกัสช่องเลือกซ้ำทำให้รายการที่ลอยอยู่เปิดอีกครั้งบน iPhone
+    e.focus({ preventScroll: true }); if (e.type === 'search') e.setSelectionRange(e.value.length, e.value.length); } }
 }
 function route() { let r = location.hash.slice(1); if (r === 'add') { history.replaceState(null, '', '#overview'); r = 'overview'; if (S.wallets.length && !S.meta.pin) setTimeout(() => document.querySelector('dialog[open]') || A.add({ dataset: {} }), 60); } if (r && !V[r]) return; if (r !== 'list') ui.sel = null; ui.route = r || 'overview'; render(true); }
 
