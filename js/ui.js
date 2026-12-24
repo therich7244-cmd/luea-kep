@@ -34,12 +34,12 @@ document.addEventListener('mousedown', e => { if (e.target.closest?.('.sx')) e.p
 A.clearText = el => { const i = el.previousElementSibling; i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus({ preventScroll: true }); };
 const swatches = cur => `<div class="sw" role="radiogroup" aria-label="สี">${COLORS.map((_, i) => `<label style="--c:${color(i)}" title="${COLOR_NAMES[i]}"><input type="radio" name="color" value="${i}"${i === (cur | 0) ? ' checked' : ''} aria-label="สี${COLOR_NAMES[i]}"><i></i></label>`).join('')}</div>`;
 // ตัวเลือกไอคอน: เลือกกลุ่มก่อน แล้วเห็นเฉพาะกลุ่มนั้น หรือค้นหาข้ามทุกกลุ่ม; start = กลุ่มที่เปิดไว้ ถ้าไม่ระบุใช้กลุ่มของไอคอนปัจจุบัน
-const iconName = n => ICON_GROUPS.map(g => g[3][n]).find(Boolean)?.split(' ')[0] || '';
+const iconName = n => (ICON_GROUPS.map(g => g[3][n]).find(Boolean) || ICON_OLD[n]?.[1] || '').split(' ')[0];
 const iconGrid = (cur, col, start) => {
-  const on = start || ICON_GROUPS.find(g => g[3][cur])?.[0] || ICON_GROUPS[0][0];
+  const old = ICON_OLD[cur], on = start || ICON_GROUPS.find(g => g[3][cur])?.[0] || old?.[0] || ICON_GROUPS[0][0]; // old = ไอคอนที่เลิกให้เลือกแล้วแต่หมวดนี้ใช้อยู่ ให้แสดงไว้ช่องแรก
   return `<div class="ipick"><div class="ip-top"><span class="ip-now">${bubble({ icon: cur, color: col })}<b aria-live="polite">${iconName(cur)}</b></span><span class="search bare"><input type="search" class="ip-q" placeholder="ค้นหา เช่น ประกัน" aria-label="ค้นหาไอคอน" autocomplete="off">${clearBtn()}</span></div>
     <div class="ip-g" role="group" aria-label="กลุ่มไอคอน">${ICON_GROUPS.map(([id, short, , set]) => `<button type="button" data-act="iconGroup" data-v="${id}" aria-pressed="${id === on}">${icon(Object.keys(set)[0])}<span>${short}</span></button>`).join('')}</div>
-    <div role="radiogroup" aria-label="ไอคอน">${ICON_GROUPS.map(([id, , full, set]) => `<section data-g="${id}"${id === on ? '' : ' hidden'}><h4>${full}</h4><div class="igrid">${Object.entries(set).map(([n, w]) => `<label title="${w.split(' ')[0]}" data-w="${n} ${w} ${full}"><input type="radio" name="icon" value="${n}"${n === cur ? ' checked' : ''} aria-label="${w}"><i>${icon(n)}</i></label>`).join('')}</div></section>`).join('')}</div><p class="hint ip-none" hidden>ไม่พบไอคอนนี้ ลองคำอื่นหรือเลือกจากกลุ่ม</p></div>`;
+    <div role="radiogroup" aria-label="ไอคอน">${ICON_GROUPS.map(([id, , full, set]) => `<section data-g="${id}"${id === on ? '' : ' hidden'}><h4>${full}</h4><div class="igrid">${Object.entries(old?.[0] === id ? { [cur]: old[1], ...set } : set).map(([n, w]) => `<label title="${w.split(' ')[0]}" data-w="${n} ${w} ${full}"><input type="radio" name="icon" value="${n}"${n === cur ? ' checked' : ''} aria-label="${w}"><i>${icon(n)}</i></label>`).join('')}</div></section>`).join('')}</div><p class="hint ip-none" hidden>ไม่พบไอคอนนี้ ลองคำอื่นหรือเลือกจากกลุ่ม</p></div>`;
 };
 const iconShow = (box, g, q = '') => { // g = กลุ่มที่เปิด, q = คำค้น (มีคำค้นแล้วจะค้นทุกกลุ่ม)
   let any = false; $$('.ip-g button', box).forEach(b => b.setAttribute('aria-pressed', !q && b.dataset.v === g));
