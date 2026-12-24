@@ -88,4 +88,4 @@ function heatmap(p, list) {
   return `<div class="hmap">${Array.from({ length: 7 }, (_, i) => `<i>${DOW[(i + S.meta.weekStart) % 7]}</i>`).join('')}${cells.join('')}</div>`;
 }
 // ให้สีคงที่ตามหมวด และเลี่ยงสีซ้ำกันในกราฟเดียว
-function partColors(items) { const used = new Set(); return items.map(x => { let k = x.c.color | 0, i = 0; while (used.has(k) && i++ < 8) k = (k + 3) % 8; used.add(k); return color(k); }); }
+function partColors(items) { const used = new Set(); return items.map(x => { let k = x.c.color | 0, i = 0; while (used.has(k) && i++ < COLORS.length) k = (k + 3) % COLORS.length; used.add(k); return color(k); }); }

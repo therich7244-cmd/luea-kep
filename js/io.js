@@ -125,7 +125,7 @@ function planImport(rows, { at, map, order, names = {}, wals = {} }, walletId) {
     if (!name) return walletId; const k = norm(name); let e = out.wnames.get(k);
     if (!e) { const w = S.wallets.find(x => norm(x.name) === k), a = w ? null : aliasWallet(name), def = w?.id || a?.id || 'new'; e = { k, name, how: w ? 'same' : a ? 'alias' : 'new', def, to: wals[k] && (wals[k] === 'new' || get('wallets', wals[k])) ? wals[k] : def, n: 0 }; out.wnames.set(k, e); }
     e.n++; if (e.to !== 'new') return e.to;
-    if (!out.wals.has(norm(name))) out.wals.set(norm(name), { id: uid(), name: name.slice(0, 60), kind: 'bank', icon: 'wallet', color: out.wals.size % 8, init: 0, inTotal: true, order: S.wallets.length + out.wals.size });
+    if (!out.wals.has(norm(name))) out.wals.set(norm(name), { id: uid(), name: name.slice(0, 60), kind: 'bank', icon: 'wallet', color: out.wals.size % COLORS.length, init: 0, inTotal: true, order: S.wallets.length + out.wals.size });
     return out.wals.get(norm(name)).id;
   };
   const guessed = new Map(), guess = (note, type) => { const k = type + norm(note); if (!guessed.has(k)) guessed.set(k, guessCat(note, type)?.id || (type === 'income' ? 'otherin' : 'other')); return guessed.get(k); };
@@ -135,7 +135,7 @@ function planImport(rows, { at, map, order, names = {}, wals = {} }, walletId) {
     if (!e) { const c = S.cats.find(x => x.type === type && norm(x.name) === norm(name)), a = c ? null : aliasCat(name, type), def = c?.id || a?.id || 'new', to = names[k] && (names[k] === 'new' || get('cats', names[k])) ? names[k] : def; e = { k, name, type, how: c ? 'same' : a ? 'alias' : 'new', def, to, sub: !!a?.sub, n: 0 }; out.names.set(k, e); }
     e.n++; if (e.sub && e.to === e.def && !t.note) { t.note = name; t.blank = true; }
     if (e.to !== 'new') { if (/^(uncategorized|ไม่มีหมวดหมู่|ไม่ได้จัดหมวดหมู่)$/i.test(name) && e.to === e.def && t.note) { t.auto = true; return guess(t.note, type); } return e.to; }
-    if (!out.cats.has(k)) out.cats.set(k, { id: uid(), name: name.slice(0, 60), type, icon: guessIcon(name, type), color: out.cats.size % 8, kw: '', parent: null, order: nextOrder(type) + out.cats.size });
+    if (!out.cats.has(k)) out.cats.set(k, { id: uid(), name: name.slice(0, 60), type, icon: guessIcon(name, type), color: out.cats.size % COLORS.length, kw: '', parent: null, order: nextOrder(type) + out.cats.size });
     return out.cats.get(k).id;
   };
   // ไม่มีคอลัมน์ประเภท: ดูจากเครื่องหมายลบ ถ้าทั้งไฟล์ไม่มียอดติดลบเลย ให้ดูจากชื่อหมวด
@@ -199,7 +199,7 @@ async function openBackup(text, pw) {
 function cleanData(d) {
   if (!d || typeof d !== 'object') throw Error('format');
   const str = (v, n = 200) => typeof v === 'string' ? v.slice(0, n) : '', int = v => Number.isSafeInteger(v) ? v : 0, pos = v => Math.abs(int(v)), id = v => typeof v === 'string' && /^[\w-]{1,80}$/.test(v) ? v : null;
-  const one = (v, o, f) => o.includes(v) ? v : f, date = v => isISO(v) ? v : null, ic = v => Object.hasOwn(ICONS, v) ? v : 'tag', col = v => clamp(int(v), 0, 7), ids = v => (Array.isArray(v) ? v : []).map(id).filter(Boolean);
+  const one = (v, o, f) => o.includes(v) ? v : f, date = v => isISO(v) ? v : null, ic = v => Object.hasOwn(ICONS, v) ? v : 'tag', col = v => clamp(int(v), 0, COLORS.length - 1), ids = v => (Array.isArray(v) ? v : []).map(id).filter(Boolean);
   const F = {
     wallets: x => ({ name: str(x.name) || 'กระเป๋า', kind: one(x.kind, Object.keys(KINDS), 'cash'), icon: ic(x.icon), color: col(x.color), init: int(x.init), inTotal: x.inTotal !== false, order: int(x.order), off: !!x.off }),
     cats: x => ({ name: str(x.name) || 'หมวด', type: one(x.type, ['expense', 'income'], 'expense'), icon: ic(x.icon), color: col(x.color), kw: str(x.kw, 1000), parent: id(x.parent), order: int(x.order), off: !!x.off }),

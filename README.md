@@ -89,8 +89,8 @@ Client ID ไม่ใช่ความลับ ห้ามใส่ Client s
 
 ## ไอคอน
 
-ไอคอนที่เลือกได้มี 16 กลุ่ม กลุ่มละ 20 ถึง 40 ตัว อยู่ใน `ICON_GROUPS` ท้าย `js/icons.js` พร้อมคำค้นภาษาไทย ชื่อไอคอนที่ใช้ในข้อมูลเดิมห้ามลบ
+ไอคอนที่เลือกได้มี 24 กลุ่ม กลุ่มละ 40 ตัว อยู่ใน `ICON_GROUPS` ท้าย `js/icons.js` พร้อมคำค้นภาษาไทย ชื่อไอคอนที่ใช้ในข้อมูลเดิมห้ามลบ
 
 ## สัญญาอนุญาตของส่วนประกอบ
 
-ไอคอน Lucide (ISC), แบบอักษร Anuphan (SIL OFL), fflate (MIT), qrcode-generator (MIT)
+ไอคอน Lucide (ISC) และ Tabler Icons (MIT), แบบอักษร Anuphan (SIL OFL), fflate (MIT), qrcode-generator (MIT)

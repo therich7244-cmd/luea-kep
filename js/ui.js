@@ -32,7 +32,7 @@ const empty = (ic, title, text, btn = '') => `<div class="empty">${icon(ic)}<h3>
 const clearBtn = f => `<button type="button" class="sx" data-act="clearText"${f ? ' tabindex="-1"' : ''} aria-label="ล้างข้อความ">${icon('x')}</button>`;
 document.addEventListener('mousedown', e => { if (e.target.closest?.('.sx')) e.preventDefault(); }); // ช่องไม่เสียโฟกัสตอนแตะปุ่ม แป้นพิมพ์จึงไม่หุบ
 A.clearText = el => { const i = el.previousElementSibling; i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus({ preventScroll: true }); };
-const swatches = cur => `<div class="sw" role="radiogroup" aria-label="สี">${COLORS.map((_, i) => `<label style="--c:${color(i)}"><input type="radio" name="color" value="${i}"${i === (cur | 0) ? ' checked' : ''} aria-label="สีที่ ${i + 1}"><i></i></label>`).join('')}</div>`;
+const swatches = cur => `<div class="sw" role="radiogroup" aria-label="สี">${COLORS.map((_, i) => `<label style="--c:${color(i)}" title="${COLOR_NAMES[i]}"><input type="radio" name="color" value="${i}"${i === (cur | 0) ? ' checked' : ''} aria-label="สี${COLOR_NAMES[i]}"><i></i></label>`).join('')}</div>`;
 // ตัวเลือกไอคอน: เลือกกลุ่มก่อน แล้วเห็นเฉพาะกลุ่มนั้น หรือค้นหาข้ามทุกกลุ่ม; start = กลุ่มที่เปิดไว้ ถ้าไม่ระบุใช้กลุ่มของไอคอนปัจจุบัน
 const iconName = n => ICON_GROUPS.map(g => g[3][n]).find(Boolean)?.split(' ')[0] || '';
 const iconGrid = (cur, col, start) => {
@@ -257,7 +257,7 @@ function editCat(id, type = 'expense') {
   });
 }
 function editWallet(id) {
-  const w = id ? get('wallets', id) : { name: '', kind: 'bank', icon: 'landmark', color: S.wallets.length % 8, init: 0, inTotal: true, order: S.wallets.length }, bal = id ? balances().get(id) : 0;
+  const w = id ? get('wallets', id) : { name: '', kind: 'bank', icon: 'landmark', color: S.wallets.length % COLORS.length, init: 0, inTotal: true, order: S.wallets.length }, bal = id ? balances().get(id) : 0;
   return formSheet({
     title: id ? 'แก้ไขกระเป๋า' : 'กระเป๋าใหม่',
     body: field('ชื่อกระเป๋า', `<span class="cx"><input name="name" maxlength="60" value="${esc(w.name)}" placeholder="เช่น บัญชีเงินเดือน">${clearBtn(1)}</span>`) + field('ชนิด', `<select name="kind">${opts(Object.entries(KINDS).map(([k, v]) => [k, v[0]]), w.kind)}</select>`)

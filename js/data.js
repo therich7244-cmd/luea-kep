@@ -1,7 +1,8 @@
 // สถานะของแอพ + กฎการคำนวณทั้งหมด
 'use strict';
-const COLORS = ['blue', 'orange', 'aqua', 'yellow', 'magenta', 'green', 'violet', 'red'];
-const color = c => `var(--c${clamp(c | 0, 0, 7)})`;
+const COLORS = ['blue', 'orange', 'aqua', 'yellow', 'magenta', 'green', 'violet', 'red', 'sky', 'lime', 'brown', 'grey', 'magenta2', 'navy']; // ลำดับห้ามสลับ เพราะข้อมูลเก็บเป็นเลขลำดับ เพิ่มต่อท้ายได้พร้อม --cN ใน styles.css
+const COLOR_NAMES = ['น้ำเงิน', 'ส้ม', 'เขียวมิ้นต์', 'เหลือง', 'ชมพู', 'เขียว', 'ม่วง', 'แดง', 'ฟ้า', 'เขียวมะกอก', 'น้ำตาล', 'เทา', 'บานเย็น', 'กรมท่า'];
+const color = c => `var(--c${clamp(c | 0, 0, COLORS.length - 1)})`;
 const DEF_META = { id: 'app', currency: '฿', year: 'both', monthStart: 1, weekStart: 1, theme: 'auto', hide: false, pin: null, lastBackup: null, started: null, sample: false, lastWallet: null, avgN: 6, keep: 0, trip: null, fxAuto: true, demo: null, nudge: 0, top: 8 };
 const S = { wallets: [], cats: [], txns: [], budgets: [], goals: [], debts: [], recurs: [], files: [], meta: { ...DEF_META } };
 const KINDS = { cash: ['เงินสด', 'banknote'], bank: ['บัญชีธนาคาร', 'landmark'], credit: ['บัตรเครดิต', 'credit-card'], ewallet: ['วอลเล็ตมือถือ', 'smartphone'], saving: ['เงินออม', 'piggy-bank'], invest: ['ลงทุน', 'trending-up'] };
