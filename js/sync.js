@@ -101,6 +101,8 @@ const SY = {
   rec: null, busy: false, err: '', again: false, t: 0, pending: false, hint: new Map(),
   on: () => !!SY.rec?.on,
   state: () => !SY.on() ? 'off' : SY.busy ? 'busy' : !navigator.onLine || SY.err === 'net' ? 'net' : !GD.live() ? 'tap' : SY.err ? 'err' : SY.pending ? 'wait' : 'ok',
+  // จำนวนวันตั้งแต่ซิงก์สำเร็จครั้งล่าสุด เมื่อเกิน 14 วัน (ไม่เกิน = 0)
+  old: () => { const n = SY.on() && SY.rec.last ? diffDays(iso(new Date(SY.rec.last)), today()) : 0; return n > 14 ? n : 0; },
   save: o => { SY.rec = { ...SY.rec, ...o, id: 'sync' }; return DB.write([{ s: 'meta', id: 'sync', v: SY.rec }]); },
   // เรียกหลังบันทึกทุกครั้ง รอสักครู่เผื่อจดหลายรายการติดกัน
   touch() { if (!SY.on()) return; SY.pending = true; SY.paint(); clearTimeout(SY.t); if (GD.live()) SY.t = setTimeout(() => SY.run(), 1000); },
@@ -172,7 +174,7 @@ const SY = {
   paint() {
     const b = $('#sync-b'); if (!b) return; const s = SY.state(); b.hidden = s === 'off'; const [i, l] = SY_UI[s] || SY_UI.ok;
     b.innerHTML = icon(i); b.className = 'ib sy-' + s; b.setAttribute('aria-label', l); b.title = l;
-    const bar = $('#sync-bar'); if (bar) bar.hidden = s !== 'tap';
+    const bar = $('#sync-bar'); if (bar) bar.hidden = s !== 'tap' || SY.old() > 0; if (SY.rec?.last && !SY.old()) $('#sync-old')?.remove();
     const p = $('.priv span'); if (p) p.textContent = SY.on() ? 'ข้อมูลอยู่ในเครื่องนี้และ Google Drive ของคุณ' : 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น';
   },
 };
@@ -183,7 +185,7 @@ const SY_ERR = {
   popup: 'เบราว์เซอร์ปิดกั้นหน้าต่างของ Google อนุญาตป๊อปอัปแล้วลองอีกครั้ง', scope: 'ยังไม่ได้อนุญาตให้เก็บข้อมูลใน Google Drive ติ๊กช่องอนุญาตแล้วลองอีกครั้ง', denied: 'Google ไม่อนุญาตการเชื่อมต่อ', local: 'บันทึกข้อมูลที่ได้จากเครื่องอื่นไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ',
 };
 // แถบเตือนหลังเปิดแอพใหม่: ยังไม่เห็นของเครื่องอื่นจนกว่าจะแตะซิงก์ เพราะ Google ให้สิทธิ์เป็นครั้งๆ
-const syncBar = () => `<div class="note-bar" id="sync-bar"${SY.state() === 'tap' ? '' : ' hidden'}>${icon('cloud-upload')}<span>ยังไม่ได้ซิงก์ตั้งแต่เปิดแอพ รายการจากเครื่องอื่นอาจยังไม่ขึ้น</span><button data-act="syncNow">ซิงก์ตอนนี้</button></div>`;
+const syncBar = () => `<div class="note-bar" id="sync-bar"${SY.state() === 'tap' && !SY.old() ? '' : ' hidden'}>${icon('cloud-upload')}<span>ยังไม่ได้ซิงก์ตั้งแต่เปิดแอพ รายการจากเครื่องอื่นอาจยังไม่ขึ้น</span><button data-act="syncNow">ซิงก์ตอนนี้</button></div>`;
 const PEER = { android: 'มือถือ Android', iphone: 'iPhone', ipad: 'iPad', windows: 'คอม Windows', mac: 'Mac', linux: 'คอม Linux' };
 const thisPeer = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iphone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'ipad' : /Android/.test(u) ? 'android' : /Windows/.test(u) ? 'windows' : /Mac/.test(u) ? 'mac' : /Linux|CrOS/.test(u) ? 'linux' : ''; };
 const clock = ms => { const d = new Date(ms); return `${fDate(iso(d))} ${p2(d.getHours())}:${p2(d.getMinutes())} น.`; };

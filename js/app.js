@@ -109,6 +109,8 @@ addEventListener('claude:export', e => { if (ui.route === 'list') e.detail.setRo
   if (S.meta.pin && crypto.subtle) lock();
   if (!S.wallets.length) welcome(); else { await runRecurs(); const dr = store.get('draft'); if (dr && Date.now() - dr.at < 18e5 && (dr.f.x || dr.f.note) && !locked) txForm(dr.f); else store.set('draft', null); }
   if (SY.on() && GD.can()) GD.load().catch(() => { SY.err = 'net'; SY.paint(); });
+  // ขอให้เบราว์เซอร์ไม่ลบข้อมูลเอง  ข้าม Firefox เพราะจะเด้งถามผู้ใช้
+  if (S.txns.length && !/Firefox\//.test(navigator.userAgent)) (async () => { try { if (!await navigator.storage.persisted()) await navigator.storage.persist(); } catch { /* ไม่รองรับ */ } })();
   if (DB.memory) toast('เบราว์เซอร์นี้ปิดการเก็บข้อมูลไว้ (อาจเป็นโหมดส่วนตัว) ข้อมูลจะหายเมื่อปิดหน้า', { bad: true });
   if ('serviceWorker' in navigator && !inClaude() && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').then(r => r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('มีรุ่นใหม่พร้อมใช้', { act: 'reload', label: 'เปิดใหม่' }); }); })).catch(() => { /* ใช้ต่อได้ แค่ไม่มีโหมดออฟไลน์ */ });
 })();

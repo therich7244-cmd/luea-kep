@@ -26,6 +26,17 @@ const avgNote = a => !a ? '' : !a.m ? '<p class="mut avg-n">ยังไม่�
 const head = (title, btn = '') => `<div class="ph1"><h1>${title}</h1>${btn}</div>`;
 const addBtn = (act, label, x = '') => `<button class="btn pri" data-act="${act}" ${x}>${icon('plus')}${label}</button>`;
 const meter = (pct, state, mark) => `<div class="meter ${state}"><i style="width:${clamp(pct * 100, 0, 100)}%"></i>${mark != null ? `<em style="left:${clamp(mark * 100, 0, 100)}%" title="วันนี้"></em>` : ''}</div>`;
+// iPhone/iPad ที่ยังไม่ติดตั้งและไม่ได้ซิงก์: Safari ลบข้อมูลเว็บเองได้ถ้าไม่ได้เปิดครบ 7 วัน  กดปิดแล้วพัก 7 วัน จำแยกแต่ละเครื่อง
+const iosRisk = () => { const off = store.get('iosTip'); return VC.ios() && !VC.installed() && !SY.on() && !S.meta.sample && S.txns.length > 0 && !(off && diffDays(off, today()) < 7); };
+const iosBar = () => `<div class="note-bar warn" id="ios-bar">${icon('shield-check')}<span>บน iPhone ถ้าไม่ได้เปิดแอพ 7 วัน Safari อาจลบข้อมูลทิ้ง เพิ่มแอพลงหน้าจอโฮม หรือเปิดซิงก์ Google Drive เพื่อกันข้อมูลหาย</span><button data-act="help" data-id="install">วิธีเพิ่มลงหน้าจอโฮม</button>${GD.can() ? '<button data-act="syncOn">เปิดซิงก์</button>' : ''}<button class="gh" data-act="iosTipOff" aria-label="ปิดคำเตือนนี้ 7 วัน">${icon('x')}</button></div>`;
+A.iosTipOff = () => { store.set('iosTip', today()); render(); };
+// เตือนสำรอง: ถ้าเปิดซิงก์อยู่ การซิงก์สำเร็จนับเป็นการสำรองแล้ว
+const saveBar = () => {
+  if (S.meta.sample) return ''; if (iosRisk()) return iosBar();
+  const T = today(), save = S.meta.lastBackup ? diffDays(S.meta.lastBackup, T) : S.meta.started ? diffDays(S.meta.started, T) : 0, nag = S.txns.length >= 20 && save >= 14, bar = (msg, act, label, id = '') => `<div class="note-bar warn"${id}>${icon('shield-check')}<span>${msg}</span><button data-act="${act}">${label}</button></div>`;
+  if (SY.on()) return SY.old() || (!SY.rec.last && nag) ? bar(SY.rec.last ? `ซิงก์ครั้งล่าสุด ${SY.old()} วันก่อน` : 'ยังไม่เคยซิงก์สำเร็จ', 'syncNow', 'ซิงก์ตอนนี้', ' id="sync-old"') : '';
+  return nag ? bar(`${S.meta.lastBackup ? `สำรองข้อมูลครั้งล่าสุด ${save} วันก่อน` : 'ยังไม่เคยสำรองข้อมูล'} เก็บไฟล์ไว้กันเครื่องหาย`, 'backup', 'สำรองเลย') : '';
+};
 const sampleBar = () => { if (!S.meta.sample) return ''; const n = mineTx().length; return `<div class="note-bar sm">${icon('sparkles')}<span><b>ข้อมูลตัวอย่าง ไม่ใช่เงินจริงของคุณ</b>${n ? ` มี ${n} รายการที่คุณลองจดเองปนอยู่` : ' ลองกดเล่นได้เต็มที่'}</span><button data-act="startReal">เริ่มใช้งานจริง</button></div>`; };
 const RI = 'var(--in)', RE = 'var(--ex)';
 
@@ -50,7 +61,6 @@ V.overview = () => {
   const top = byCat(cur, 'expense'), tops = top.slice(0, 5), pc = partColors(tops), av = avgBack(S.meta.avgN, w), A1 = av?.m ? av : null, hist = Array.from({ length: Math.min(24, Math.max(5, S.meta.avgN)) + 1 }, (_, i) => i).map((i, _, a) => i - a.length + 1).map(o => { const z = period('month', o); return { z, t: totals(txIn(z, w)), l: MON[toDate(z.from).getMonth()] }; });
   const cA = A1 && Array.from({ length: N }, (_, i) => A1.cum[Math.min(i, 30)]), dA = A1 ? now - A1.cum[Math.min(gone, 31) - 1] : 0;
   const buds = S.budgets.map(b => ({ b, i: budgetInfo(b) })).sort((a, b) => b.i.pct - a.i.pct).slice(0, 3), due = dueList(14), recent = sorted().filter(x => x.date <= T && (w === 'all' || x.wid === w || x.wid2 === w)).slice(0, 6);
-  const save = S.meta.lastBackup ? diffDays(S.meta.lastBackup, T) : S.meta.started ? diffDays(S.meta.started, T) : 0, nag = !S.meta.sample && S.txns.length >= 20 && save >= 14;
   // กราฟหลักสลับได้สามมุม เส้นประเป็นค่าเฉลี่ยของมุมนั้น
   const per = S.meta.monthStart > 1 ? 'รอบนี้' : 'เดือนนี้', dayV = Array(days).fill(0); for (const x of cur) if (x.type === 'expense') dayV[diffDays(p.from, x.date)] += x.amt;
   const perDay = Math.round(now / gone), cmp = (v, a) => Math.abs(v - a) < 100 ? 'เท่ากับค่าเฉลี่ย' : `${v > a ? 'สูง' : 'ต่ำ'}กว่าค่าเฉลี่ย ${moneyR(Math.abs(v - a))}`;
@@ -65,7 +75,7 @@ V.overview = () => {
       <div class="io"><button data-act="goList" data-type="income"><span>${icon('arrow-down')}รับ</span><b>${AN.n('inc', t.inc)}</b></button><button data-act="goList" data-type="expense"><span>${icon('arrow-up')}จ่าย</span><b>${AN.n('exp', t.exp)}</b></button></div></div>
       <figure>${jar(pct)}<figcaption>${pct == null ? `<b>ยังไม่มีรายรับ</b><span>ใน${S.meta.monthStart > 1 ? 'รอบ' : 'เดือน'}นี้</span>` : pct < 0 ? `<b>ใช้เกินรายรับ</b><span>${moneyR(-t.net)}</span>` : `<b>${AN.n('left', Math.round(pct * 100), 'left')}</b><span>ของรายรับ${S.meta.monthStart > 1 ? 'รอบ' : 'เดือน'}นี้</span>`}</figcaption></figure></div>
       <form class="quick" id="quick"><label class="cx"><span class="sr">จดเร็ว</span>${icon('zap')}<input id="quick-in" autocomplete="off" enterkeyhint="done" placeholder="จดเร็ว เช่น กาแฟ 65 เงินสด">${clearBtn(1)}</label>${micBtn('quick-mic')}<button type="button" class="ib q-help" data-act="quickHelp" aria-label="ดูว่าพิมพ์อะไรได้บ้าง">${icon('circle-help')}</button><button class="ib" aria-label="บันทึก">${icon('check')}</button></form><div id="quick-p" class="quick-p" aria-live="polite"></div>${repeatBar()}</div>`,
-    html: `${sampleBar()}${syncBar()}${demoInvite()}${tripBar()}${nag ? `<div class="note-bar warn">${icon('shield-check')}<span>${S.meta.lastBackup ? `สำรองข้อมูลครั้งล่าสุด ${save} วันก่อน` : 'ยังไม่เคยสำรองข้อมูล'} เก็บไฟล์ไว้กันเครื่องหาย</span><button data-act="backup">สำรองเลย</button></div>` : ''}
+    html: `${sampleBar()}${syncBar()}${demoInvite()}${tripBar()}${saveBar()}
     <div class="wal-s">${wallets().map(x => `<button data-act="setWal" data-id="${esc(x.id)}" aria-pressed="${w === x.id}">${bubble(x)}<span>${esc(x.name)}<b>${AN.n('w-' + x.id, bal.get(x.id))}</b></span></button>`).join('')}<a href="#wallets" class="add-w">${icon('settings')}<span>จัดการ</span></a></div>${cardBar()}
     <div class="grid">
       ${mainCard()}
