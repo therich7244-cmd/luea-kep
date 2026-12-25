@@ -12,12 +12,24 @@ const MORE_KW = {
   fuel: 'ดีเซล เบนซิน เปลี่ยนยาง น้ำมันเครื่อง ptt shell', home: 'ค่าหอ ค่าบ้าน ช่างแอร์ ซ่อมบ้าน เฟอร์นิเจอร์', bills: 'ค่ามือถือ ค่าเน็ต เติมเงินมือถือ เน็ตบ้าน 3bb',
   shopping: 'เสื้อผ้า ของออนไลน์ uniqlo', health: 'ทำฟัน หาหมอ ค่ายา ซื้อยา ยิม ร้านยา', fun: 'ดูหนัง ตั๋วหนัง เติมเกม disney คาราโอเกะ', family: 'ให้แม่ ให้พ่อ ค่าขนมลูก', edu: 'เรียนพิเศษ ค่าเรียน', beauty: 'ทำผม ครีม กันแดด ลิปสติก',
   travel: 'ทัวร์ agoda booking airbnb', pet: 'ทรายแมว อาหารสัตว์', gift: 'ใส่บาตร งานบวช งานศพ พวงหรีด', insure: 'ต่อทะเบียน เบี้ยประกัน', fee: 'ค่าโอน ค่ากดเงิน', side: 'ขายได้ ค่าแรง', giftin: 'ลุงให้ ป้าให้ ย่าให้ ยายให้', refund: 'คืนภาษี',
+  delivery: 'เดลิเวอรี่ robinhood แกร็บฟู้ด ฟู้ดแพนด้า ค่าส่งอาหาร', homefix: 'ช่างไฟ ช่างประปา ทาสีบ้าน homepro ikea', water: 'บิลค่าน้ำ', elec: 'บิลค่าไฟ', net: 'ค่าอินเทอร์เน็ต 3bb', phone: 'เติมเงินมือถือ ค่าโทร',
+  toll: 'ค่าทางด่วน ที่จอดรถ ค่าที่จอด easypass', carloan: 'ค่าผ่อนรถ', clothes: 'uniqlo ชุดทำงาน ถุงเท้า', gadget: 'ไอโฟน สายชาร์จ ไมโครเวฟ เครื่องซักผ้า iphone ipad notebook',
+  doctor: 'ค่าหมอ ค่ารักษา', medicine: 'ร้านขายยา', dental: 'ค่าทำฟัน รากฟันเทียม', fitness: 'ค่ายิม แบดมินตัน ว่ายน้ำ เทนนิส', subscr: 'ค่าสมาชิก disney icloud', show: 'โรงหนัง ตั๋วคอนเสิร์ต', hobby: 'อุปกรณ์วาดรูป', game: 'playstation nintendo',
+  parents: 'ให้พ่อกับแม่', school: 'ค่าเทอมของลูก', kids: 'ขวดนม เสื้อผ้าเด็ก', ticket: 'ค่าตั๋วเครื่องบิน airasia', stay: 'ค่าโรงแรม agoda booking airbnb', activity: 'ค่าทัวร์ ดำน้ำ', merit: 'ผ้าป่า กฐิน', envelope: 'พวงหรีด ซองงานแต่ง', present: 'ซื้อของขวัญ',
+  rentin: 'ค่าเช่ารับ', welfare: 'เงินบำนาญ เบี้ยผู้สูงอายุ เบี้ยคนพิการ เงินชราภาพ',
 };
-// หาคำใบ้ที่ยาวที่สุดที่อยู่ในข้อความ คำที่ผู้ใช้ตั้งเองมาก่อนเมื่อยาวเท่ากัน
+// คำที่ติดมากับหมวดตั้งต้น คำอื่นถือว่าผู้ใช้ตั้งเอง
+const DEFKW = new Map([...EXP, ...INC].map(c => [c[0], new Set([c[1], ...c[4].split(' ')].map(w => w.toLowerCase()))]));
+// หาคำใบ้ที่ยาวที่สุดที่อยู่ในข้อความ เมื่อยาวเท่ากัน: คำที่ผู้ใช้ตั้งเองมาก่อน แล้วหมวดย่อยมาก่อนหมวดแม่ของมัน
 function matchKw(text, type = null, skip = null) {
-  const q = text.toLowerCase(); let cat = null, len = 1;
-  const scan = f => { for (const c of S.cats) if (!c.off && c.id !== skip && (!type || c.type === type)) for (const k of f(c)) if (k.length > len && q.includes(k.toLowerCase())) { cat = c; len = k.length; } };
-  scan(c => [c.name, ...(c.kw || '').split(/\s+/)]); scan(c => (MORE_KW[c.id] || '').split(' '));
+  const q = text.toLowerCase(); let cat = null, len = 1, own = false;
+  const scan = (f, more) => {
+    for (const c of S.cats) if (!c.off && c.id !== skip && (!type || c.type === type)) for (const k of f(c)) {
+      const w = k.toLowerCase(); if (k.length < len || !q.includes(w)) continue; const mine = !more && !DEFKW.get(c.id)?.has(w);
+      if (k.length > len || (cat && (mine !== own ? mine : c.parent === cat.id))) { cat = c; len = k.length; own = mine; }
+    }
+  };
+  scan(c => [c.name, ...(c.kw || '').split(/\s+/)]); scan(c => (MORE_KW[c.id] || '').split(' '), true);
   return { cat, len: cat ? len : 0 };
 }
 function guessCat(note, type = null) {
@@ -30,9 +42,9 @@ function learnWord(note, cid) {
   const none = { ops: [], word: '' }, c = get('cats', cid); if (!c || ['other', 'otherin'].includes(cid) || matchKw(note, c.type).cat?.id === cid) return none;
   const word = note.replace(/#\S+/g, ' ').split(/[\s,()]+/).map(w => w.replace(/^(ซื้อ|กิน|จ่าย|ไป)(?=..)/, '').toLowerCase()).find(w => w.length > 1 && w.length <= 30 && !/\d/.test(w) && !['ค่า', 'ร้าน', 'กับ', 'ของ', 'ให้', 'ที่', 'และ', 'the'].includes(w));
   if (!word) return none;
-  const has = x => (x.kw || '').split(/\s+/).filter(Boolean), was = S.cats.filter(x => x.id !== cid && x.type === c.type && has(x).some(k => k.toLowerCase() === word)), kw = [...has(c), word].join(' ');
+  const has = x => (x.kw || '').split(/\s+/).filter(Boolean), was = S.cats.filter(x => x.id !== cid && x.type === c.type && has(x).some(k => k.toLowerCase() === word)), know = has(c).some(k => k.toLowerCase() === word), kw = know ? c.kw : [...has(c), word].join(' ');
   const rival = S.cats.filter(x => x.id !== cid && x.type === c.type && !x.off).flatMap(x => [x.name, ...has(x), ...(MORE_KW[x.id] || '').split(' ')]).some(k => k.toLowerCase() !== word && k.length >= word.length && note.toLowerCase().includes(k.toLowerCase()));
-  if (rival || kw.length > 500) return none;
+  if (rival || kw.length > 500 || (know && !was.length)) return none;
   return { word, ops: [up('cats', { ...c, kw }), ...was.map(x => up('cats', { ...x, kw: has(x).filter(k => k.toLowerCase() !== word).join(' ') }))] };
 }
 

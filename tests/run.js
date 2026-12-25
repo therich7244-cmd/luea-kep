@@ -87,13 +87,104 @@ test('mergeOps: รายการใหม่จากอีกเครื่�
   same(app('mergeOps', { data: R, dels: {} }), []);
 });
 
+// ---------- ชุดหมวด ----------
+// หมวดตั้งต้นของรุ่น 2.13.0 (id|ชื่อ|ไอคอน|สี|หมวดแม่) ข้อมูลของผู้ใช้เดิมอ้างถึงชุดนี้ ห้ามแก้
+const OLD = {
+  expense: 'food|อาหารและเครื่องดื่ม|utensils|1, cafe|กาแฟและขนม|coffee|1|food, grocery|ของกินของใช้เข้าบ้าน|shopping-basket|1|food, transport|เดินทาง|bus|0, fuel|น้ำมันและรถยนต์|fuel|0|transport, home|บ้านและค่าเช่า|house|6, bills|ค่าน้ำ ไฟ เน็ต มือถือ|zap|3, shopping|ช้อปปิ้ง|shopping-bag|4, health|สุขภาพ|heart-pulse|7, fun|บันเทิงและสมาชิก|clapperboard|2, family|ครอบครัวและลูก|users|5, edu|การศึกษา|graduation-cap|6, beauty|ความงามและดูแลตัวเอง|scissors|4, travel|ท่องเที่ยว|plane|0, pet|สัตว์เลี้ยง|paw-print|5, gift|ทำบุญและของขวัญ|hand-heart|7, insure|ประกันและภาษี|umbrella|2, fee|ค่าธรรมเนียมและดอกเบี้ย|badge-percent|3, other|อื่นๆ|circle-ellipsis|0',
+  income: 'salary|เงินเดือน|briefcase-business|0, bonus|โบนัสและคอมมิชชัน|trophy|3, side|งานเสริมและค้าขาย|store|1, invest|ดอกเบี้ยและปันผล|trending-up|2, refund|คืนเงินและแคชแบ็ก|rotate-ccw|6, giftin|ได้รับเป็นของขวัญ|gift|4, otherin|รายรับอื่นๆ|circle-ellipsis|5',
+};
+// หมวดใหม่ของรุ่น 2.14.0 (id|ชื่อ|หมวดแม่|ไอคอน)
+const NEW = {
+  expense: 'delivery|เดลิเวอรี|food|takeaway-box, homefee|ค่าส่วนกลาง|home|t-building-community, homefix|ซ่อมแซมและตกแต่งบ้าน|home|hammer, elec|ค่าไฟ|bills|zap, water|ค่าน้ำ|bills|droplets, net|อินเทอร์เน็ต|bills|wifi, phone|ค่ามือถือ|bills|smartphone, toll|ทางด่วนและที่จอดรถ|transport|t-barrier-block, carloan|ผ่อนรถ|transport|car-key, clothes|เสื้อผ้าและรองเท้า|shopping|shirt, gadget|เครื่องใช้ไฟฟ้าและไอที|shopping|laptop, doctor|หมอและโรงพยาบาล|health|stethoscope, medicine|ยา|health|pill, dental|ทำฟัน|health|t-dental, fitness|ฟิตเนสและกีฬา|health|dumbbell, subscr|สมาชิกรายเดือน|fun|calendar-sync, show|หนังและคอนเสิร์ต|fun|ticket, hobby|งานอดิเรก|fun|puzzle, game|เกม|fun|gamepad-2, parents|ให้พ่อแม่|family|hand-coins, school|ค่าเทอมลูก|family|t-school-bell, kids|ของใช้เด็ก|family|t-baby-bottle, ticket|ตั๋วเดินทาง|travel|tickets-plane, stay|ที่พัก|travel|hotel, activity|กิจกรรมและทัวร์|travel|map, merit|ทำบุญ|gift|temple-thai, envelope|ซองงาน|gift|mail-open, present|ของขวัญ|gift|gift',
+  income: 'rentin|ค่าเช่าที่ได้รับ|invest|house-baht, welfare|บำนาญและสวัสดิการ||t-old',
+};
+const rowsOf = o => Object.entries(o).flatMap(([type, l]) => l.split(', ').map((r, order) => [type, order, ...r.split('|')]));
+// หมวดของผู้ใช้เดิม: ไม่มีคำอธิบาย  x = { id: ช่องที่ผู้ใช้แก้ไว้ } หรือ { id: null } = ไม่มีหมวดนี้
+const oldCats = (x = {}) => { const kw = Object.fromEntries(get('defaultCats()').map(c => [c.id, c.kw])); return rowsOf(OLD).filter(r => x[r[2]] !== null).map(([type, order, id, name, icon, color, parent]) => ({ id, name, icon, color: +color, kw: kw[id], parent: parent || null, type, order, ...x[id] })); };
+const NEWIDS = rowsOf(NEW).map(r => r[2]), byId = l => Object.fromEntries(l.map(c => [c.id, c])), without = (c, ...k) => Object.fromEntries(Object.entries(c).filter(([x]) => !k.includes(x)));
+const sug = () => get('newCats().map(c => c.id)'), ops = o => app('newCatOps', o), use = o => run('l => { apply(l); }')(run(`(${JSON.stringify(o)})`));
+test('ชุดหมวดตั้งต้น: id ชื่อ และไอคอนไม่ซ้ำ หมวดแม่ถูกต้อง ไอคอนมีจริง หมวดหลักมีคำอธิบาย', () => {
+  const all = get('defaultCats()'), by = byId(all), uniq = (l, m) => same(l.filter((x, i) => l.indexOf(x) !== i), [], m); uniq(all.map(c => c.id), 'id ซ้ำ');
+  for (const type of ['expense', 'income']) { const l = all.filter(c => c.type === type); uniq(l.map(c => app('catKey', c.name)), 'ชื่อซ้ำ'); uniq(l.map(c => c.icon), 'ไอคอนซ้ำ'); uniq(l.map(c => c.order), 'ลำดับซ้ำ'); }
+  for (const c of all) {
+    assert.ok(run(`Object.hasOwn(ICONS, ${JSON.stringify(c.icon)})`), 'ไม่มีไอคอน ' + c.icon);
+    if (c.parent) { const p = by[c.parent]; assert.ok(p && !p.parent && p.type === c.type, 'หมวดแม่ของ ' + c.id); same(c.color, p.color, 'สีของ ' + c.id); assert.ok(!c.desc); } else assert.ok(c.desc && [...c.desc].length <= 80, 'คำอธิบายของ ' + c.id);
+  }
+  same(get("(() => { S.cats = defaultCats(); reindex(); return catTree('income').filter(c => !c.parent).slice(-2).map(c => c.id); })()"), ['welfare', 'otherin'], 'รายรับอื่นๆ อยู่ท้ายสุด');
+});
+test('ชุดหมวดตั้งต้น: หมวดใหม่ตรงตามตารางทุกหมวด', () => {
+  const by = byId(get('defaultCats()')); same(rowsOf(NEW).length, 30);
+  for (const [type, , id, name, parent, icon] of rowsOf(NEW)) same([by[id]?.type, by[id]?.name, by[id]?.parent, by[id]?.icon], [type, name, parent || null, icon], id);
+  same(Object.keys(by).length, rowsOf(OLD).length + 30);
+});
+test('ชุดหมวดตั้งต้น: หมวดของรุ่น 2.13.0 เหมือนเดิม ยกเว้นไอคอนของ bills และ fee', () => {
+  const by = byId(get('defaultCats()')), changed = { bills: 'receipt-text', fee: 'percent' };
+  for (const [type, , id, name, icon, color, parent] of rowsOf(OLD)) same([by[id]?.type, by[id]?.name, by[id]?.icon, by[id]?.color, by[id]?.parent], [type, name, changed[id] || icon, +color, parent || null], id);
+});
+test('หมวดแนะนำ: ผู้ใช้รุ่น 2.13.0 ได้หมวดใหม่ครบ ไม่มีระเบียนเดิมถูกแก้ และเพิ่มซ้ำไม่ได้อะไร', () => {
+  load({ cats: oldCats({ food: { color: 8, order: 5000 } }) }); const before = byId(get('S.cats')); same(sug(), NEWIDS); same(ops({}), [], 'ไม่เลือกอะไร ไม่มีอะไรเปลี่ยน');
+  const l = ops({ ids: NEWIDS }); same(l.map(o => o.id), NEWIDS); use(l); const after = byId(get('S.cats'));
+  for (const id in before) same(after[id], before[id], id); same(Object.keys(after).length, Object.keys(before).length + 30);
+  same(after.delivery.color, 8, 'ใช้สีเดียวกับหมวดแม่ของผู้ใช้'); for (const type of ['expense', 'income']) { const o = l.map(x => x.v).filter(c => c.type === type).map(c => c.order), top = Math.max(...Object.values(before).filter(c => c.type === type).map(c => c.order)); assert.ok(o.every((x, i) => Number.isInteger(x) && x > (i ? o[i - 1] : top)), 'ต่อท้ายตามลำดับ'); }
+  same(sug(), []); same(ops({ ids: NEWIDS }), []);
+});
+test('หมวดแนะนำ: ไม่เสนอหมวดที่มีชื่อเดียวกัน เคยลบ ซ่อนไว้ หรือหมวดแม่ใช้ไม่ได้', () => {
+  const lack = (cats, dels) => { load({ cats }, dels); const s = sug(); return NEWIDS.filter(i => !s.includes(i)); }, mine = (name, x) => ({ id: 'u1', name, type: 'expense', icon: 'tag', color: 0, kw: '', parent: null, order: 99, ...x });
+  same(lack([...oldCats(), mine('ค่าไฟ')]), ['elec']); same(lack([...oldCats(), mine(' ค่า ไฟ ', { off: true })]), ['elec']); same(lack([...oldCats(), mine('ค่าไฟฟ้า')]), ['elec'], 'คนละคำแต่เรื่องเดียวกัน'); same(lack([...oldCats(), mine('ค่าไฟ', { type: 'income' })]), [], 'คนละชนิด');
+  same(lack([...oldCats(), mine('ชื่ออื่น', { id: 'toll', off: true })]), ['toll']); same(lack(oldCats(), { 'cats|water': 5 }), ['water']);
+  const kids = ['ticket', 'stay', 'activity']; same(lack(oldCats({ travel: null })), kids); same(lack(oldCats({ travel: { off: true } })), kids); same(lack(oldCats({ travel: { parent: 'fun' } })), kids, 'แม่กลายเป็นหมวดย่อย');
+  same(lack(oldCats({ pet: null })), [], 'หมวดชุดแรกที่หายไป ไม่เสนอคืน'); assert.ok(!sug().includes('pet'));
+});
+test('หมวดแนะนำ: ไอคอนค่าไฟไม่ซ้ำกับหมวดแม่', () => {
+  const elec = (x, o = {}) => { load({ cats: oldCats(x) }); return ops({ ids: ['elec'], ...o }).find(p => p.id === 'elec').v.icon; };
+  same([elec(), elec({ bills: { icon: 'receipt-text' } }), elec({ bills: { icon: 'house' } }), elec({}, { icons: true })], ['house-plug', 'zap', 'zap', 'zap']);
+});
+test('เปลี่ยนไอคอนหมวดเดิม: เฉพาะ bills และ fee ที่ยังเป็นไอคอนเดิม แก้แค่ช่อง icon', () => {
+  load({ cats: [...oldCats({ bills: { name: 'บิลบ้าน', color: 9 } }), { id: 'elec', name: 'ค่าไฟ', type: 'expense', icon: 'house-plug', color: 3, kw: '', parent: 'bills', order: 50 }] }); const before = byId(get('S.cats')), l = ops({ icons: true });
+  same(l.map(o => [o.id, o.v.icon]).sort(), [['bills', 'receipt-text'], ['fee', 'percent']]); for (const o of l) same(without(o.v, 'icon'), without(before[o.id], 'icon')); use(l); same(ops({ icons: true }), []); same(get('get("cats", "elec").icon'), 'house-plug');
+  load({ cats: oldCats({ bills: { icon: 'house' }, home: { icon: 'zap' } }) }); same(ops({ icons: true }).map(o => o.id), ['fee']);
+});
+test('ใส่คำอธิบายหมวดเดิม: แก้แค่ช่อง desc ข้ามหมวดที่เปลี่ยนชื่อหรือมีคำอธิบายแล้ว', () => {
+  load({ cats: oldCats({ food: { name: 'ของกิน' }, home: { desc: 'ของฉัน' }, pet: { desc: '' } }) }); const before = byId(get('S.cats')), D = get('CAT_DESC'), l = ops({ desc: true }), skipped = ['food', 'home', 'pet', 'cafe', 'grocery', 'fuel'];
+  same(l.map(o => o.id), Object.keys(before).filter(i => !skipped.includes(i))); for (const o of l) { same(o.v.desc, D[o.id]); same(without(o.v, 'desc'), before[o.id]); } use(l); same(ops({ desc: true }), []);
+  load({ cats: oldCats() }); const b = ops({ icons: true, desc: true }).filter(o => o.id === 'bills'); same(b.map(o => [o.v.icon, o.v.desc]), [['receipt-text', D.bills]], 'เลือกทั้งสองข้อ ได้ระเบียนเดียวที่แก้ครบ');
+});
+test('cleanData: เก็บคำอธิบายหมวดและตัดที่ 80 ตัวอักษร', () => {
+  const c = d => app('cleanData', { cats: [{ id: 'a', name: 'ก', type: 'expense', ...d }] }).cats[0]; same(c({ desc: 'เช่น ค่าไฟ' }).desc, 'เช่น ค่าไฟ'); same(c({ desc: 'ก'.repeat(200) }).desc.length, 80); same(c({ desc: '' }).desc, ''); assert.ok(!('desc' in c({})) && !('desc' in c({ desc: 5 })));
+});
+test('ซิงก์: คำอธิบายไปถึงอีกเครื่อง และไม่หายเมื่อผ่านเครื่องรุ่นเก่า', () => {
+  const at = (mt, x) => oldCats({ food: { mt, ...x } }); load({ cats: at(10) }); merge({ cats: at(20, { desc: 'ใหม่' }) }); same(get('get("cats", "food").desc'), 'ใหม่');
+  merge({ cats: at(20) }); same(get('get("cats", "food").desc'), 'ใหม่', 'เวลาแก้เท่ากันแต่ช่องหาย'); load({ cats: at(20) }); merge({ cats: at(20, { desc: 'ใหม่' }) }); same(get('get("cats", "food").desc'), 'ใหม่'); merge({ cats: at(30, { desc: '' }) }); same(get('get("cats", "food").desc'), '', 'ล้างทีหลังมีผล');
+});
+test('ซิงก์: เครื่องใหม่ไม่ทำให้หมวดของผู้ใช้เดิมเปลี่ยนเอง แต่หมวดที่ใช้หรือเลือกเพิ่มไปถึง', () => {
+  const old = oldCats(), all = get('defaultCats()'); load({ ...base(), cats: old }); merge({ cats: all }); same(byId(get('S.cats')), byId(old));
+  merge({ cats: all, txns: [tx('1', 'expense', 100, TODAY, { cid: 'elec', mt: 5 })] }); same(get('S.cats.map(c => c.id)').filter(i => NEWIDS.includes(i)), ['elec']);
+  merge({ cats: all.map(c => c.id === 'toll' ? { ...c, mt: 9 } : c) }); same(get('S.cats.map(c => c.id)').filter(i => NEWIDS.includes(i)), ['elec', 'toll']);
+});
+
 // ---------- ช่องจดเร็ว ----------
-const line = s => { load({ wallets: get('defaultWallets()'), cats: get('defaultCats()') }); return app('parseLine', s).map(r => [r.type, r.amt, r.date, r.cid]); };
+const line = (s, cats = get('defaultCats()')) => { load({ wallets: get('defaultWallets()'), cats }); return app('parseLine', s).map(r => [r.type, r.amt, r.date, r.cid]); };
 test('parseLine: รายจ่ายหนึ่งรายการ', () => same(line('กาแฟ 65'), [['expense', 6500, TODAY, 'cafe']]));
 test('parseLine: สองรายการในบรรทัดเดียว', () => same(line('ข้าว 50 กาแฟ 40'), [['expense', 5000, TODAY, 'food'], ['expense', 4000, TODAY, 'cafe']]));
 test('parseLine: รายรับ', () => same(line('เงินเดือน 25000'), [['income', 2500000, TODAY, 'salary']]));
-test('parseLine: ยอดแบบ 1.2k', () => same(line('ค่าไฟ 1.2k'), [['expense', 120000, TODAY, 'bills']]));
+test('parseLine: ยอดแบบ 1.2k', () => same(line('ค่าไฟ 1.2k', oldCats()), [['expense', 120000, TODAY, 'bills']]));
 test('parseLine: เมื่อวาน', () => same(line('ข้าวมันไก่ 50 เมื่อวาน'), [['expense', 5000, '2026-03-14', 'food']]));
+
+const cid = (s, cats) => line(s, cats).map(r => r[3])[0], sortId = l => [...l].sort((a, b) => a.id < b.id ? -1 : 1); // เปิดแอพใหม่แล้วหมวดเรียงตาม id
+test('ช่องจดเร็วกับชุดใหม่: ได้หมวดย่อยที่ตรง', () => {
+  for (const cats of [get('defaultCats()'), sortId(get('defaultCats()'))]) for (const [s, id] of [['ค่าไฟ 1200', 'elec'], ['ทางด่วน 50', 'toll'], ['หาหมอ 500', 'doctor'], ['lineman 150', 'delivery'], ['กาแฟ 65', 'cafe'], ['ข้าว 50', 'food'], ['รถเมล์ 15', 'transport'], ['รับค่าเช่า 5000', 'rentin'], ['ค่าเช่า 5000', 'home'], ['จ่ายประกันสังคม 750', 'insure']]) same(cid(s, cats), id, s);
+});
+test('ช่องจดเร็วกับชุดเดิมที่ไม่มีหมวดใหม่: ได้หมวดเดิม', () => {
+  for (const cats of [oldCats(), sortId(oldCats())]) for (const [s, id] of [['ค่าไฟ 1200', 'bills'], ['ทางด่วน 50', 'transport'], ['หาหมอ 500', 'health'], ['กาแฟ 65', 'cafe']]) same(cid(s, cats), id, s);
+});
+test('ช่องจดเร็ว: คำที่ผู้ใช้ตั้งเองมาก่อนเมื่อยาวเท่ากัน', () => {
+  const D = get('defaultCats()'), add = (id, w) => D.map(c => c.id === id ? { ...c, kw: c.kw + ' ' + w } : c), mine = { id: 'zz', name: 'ค่าไฟ', type: 'expense', icon: 'tag', color: 0, kw: '', parent: null, order: 99 };
+  same(cid('ค่ามือถือ 300', D), 'phone'); same(cid('ค่ามือถือ 300', add('bills', 'ค่ามือถือ')), 'bills', 'หมวดแม่ที่ผู้ใช้เติมคำเอง'); same(cid('ค่าไฟ 900', [...D, mine]), 'zz'); same(cid('ค่าไฟ 900', [mine, ...D]), 'zz');
+});
+test('learnWord: ไม่เติมคำที่หมวดนั้นมีอยู่แล้วซ้ำ', () => {
+  load({ cats: get('defaultCats()') }); same(app('learnWord', 'ค่าไฟ', 'bills').ops, []);
+  const l = app('learnWord', 'ทางด่วน', 'transport').ops; same(l.map(o => [o.id, o.v.kw.split(' ').filter(w => w === 'ทางด่วน').length]), [['transport', 1], ['toll', 0]]); use(l); same(app('matchKw', 'ทางด่วน').cat.id, 'transport');
+});
 
 // ---------- ไฟล์สำรอง ----------
 const full = () => run('(() => { const d = sampleData(), g = "0123456789abcdef0123"; d.txns.push({ ...d.txns[0], id: g, fileId: "pic1", mt: 5, fx: { c: "JPY", a: 100000, r: 0.22 } }); d.files = [{ id: "pic1", data: "data:image/png;base64,AAAA" }]; for (const s of STORES) if (s !== "meta") S[s] = d[s] || []; S.meta = { ...DEF_META, monthStart: 25, pin: { salt: "s", hash: "h" } }; DEL.clear(); DEL.set("txns|gone", 77); reindex(); })()');

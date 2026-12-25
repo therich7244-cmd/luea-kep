@@ -17,17 +17,23 @@ const USED = 5e9, usedBy = l => new Set(l.flatMap(t => [t.wid, t.wid2]));
 const newer = (a, b, s, ua, ub) => {
   const d = (mtOf(a) || (ua ? USED : 0)) - (mtOf(b) || (ub ? USED : 0)); if (d) return d > 0;
   if (s === 'wallets' && !a.init !== !b.init) return !!a.init;
+  // แก้ครั้งเดียวกันแต่ฝั่งหนึ่งไม่มีคำอธิบายหมวด = ผ่านเครื่องรุ่นก่อน 2.14.0 ซึ่งไม่รู้จักช่องนี้ ให้ฝั่งที่มีคำอธิบายชนะ (หมวดตั้งต้นที่ไม่เคยแก้ไม่เข้าข้อนี้ ฝั่งเดิมที่ไม่มีคำอธิบายจึงชนะ)
+  if (s === 'cats' && mtOf(a) && !a.desc !== !b.desc) return !!a.desc;
   const x = canon(a), y = canon(b); return x > y;
 };
 // เงินที่กันไว้ในเป้าหมาย: รวมทุกครั้งที่กันจากทุกเครื่อง
 const logKeys = log => { const n = {}; return log.map(l => { if (l.id) return l; const k = `${l.date}_${l.amt}`; n[k] = (n[k] || 0) + 1; return { ...l, id: `${k}_${n[k]}`.replace('-', 'm') }; }); };
 const mergeLog = (a, b) => { const m = new Map(); for (const l of [...logKeys(a), ...logKeys(b)]) if (!m.has(l.id)) m.set(l.id, l); return [...m.values()].sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1); };
 
+// หมวดชุดใหม่ (NEWCATS) ที่ติดมากับเครื่องใหม่ ยังไม่เคยแก้และไม่มีอะไรใช้ ไม่ส่งต่อให้เครื่องที่ใช้ชุดเดิมอยู่ ผู้ใช้เดิมเพิ่มเองได้จากหมวดแนะนำ
+const idleCats = d => { const used = new Set([...(d.txns || []), ...(d.recurs || [])].map(x => x.cid).concat((d.budgets || []).flatMap(b => b.cids || []), (d.cats || []).map(c => c.parent))); return new Set((d.cats || []).filter(c => NEWCATS.has(c.id) && !mtOf(c) && !used.has(c.id)).map(c => c.id)); };
+
 // รวมข้อมูลชุด R ({ data, dels, meta }) เข้ากับในเครื่อง คืนรายการที่ต้องเปลี่ยน (ยังไม่เขียน)
 function mergeOps(R) {
-  const ops = new Map(), key = (s, id) => s + '|' + id, uR = usedBy(R.data.txns || []), uS = usedBy(S.txns);
+  const ops = new Map(), key = (s, id) => s + '|' + id, uR = usedBy(R.data.txns || []), uS = usedBy(S.txns), idle = idleCats(R.data);
   for (const s of SY_STORES) for (const v of R.data[s] || []) {
     const k = key(s, v.id), o = get(s, v.id), dl = DEL.get(k) || 0;
+    if (!o && s === 'cats' && idle.has(v.id)) continue;
     if (!o) { if (mtOf(v) > dl || !dl) ops.set(k, { s, id: v.id, v }); continue; }
     const win = newer(v, o, s, s === 'wallets' && uR.has(v.id), s === 'wallets' && uS.has(o.id)) ? v : o;
     if (s === 'goals') { const log = mergeLog(o.log || [], v.log || []); if (win === v || log.length !== (o.log || []).length) ops.set(k, { s, id: v.id, v: { ...win, log } }); } else if (win === v) ops.set(k, { s, id: v.id, v });
