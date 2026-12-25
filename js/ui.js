@@ -90,10 +90,12 @@ const dateInput = ({ name = '', id = '', ch = '', value, label, optional = false
 A.pickDate = async el => { const h = el.nextElementSibling, v = await calendar({ value: h.value, title: el.dataset.label, optional: !!el.dataset.opt }); if (v == null) return; h.value = v; $('span', el).textContent = dateText(v); el.setAttribute('aria-label', `${el.dataset.label} ${dateText(v)}`); h.dispatchEvent(new Event('change', { bubbles: true })); };
 
 // ---------- ตัวเลือกหมวด ----------
+// คำอธิบายแสดงเฉพาะหมวดหลัก หมวดย่อยเก็บไว้แต่ไม่แสดง
+const descOf = c => (!c.parent && c.desc) || '';
 function pickCat({ type, cur, title = 'เลือกหมวดหมู่', multi = false }) {
   return new Promise(ok => {
     let out = null; const set = new Set(multi ? cur : []);
-    const list = q => { const a = catTree(type).filter(c => !q || (c.name + ' ' + (c.kw || '')).toLowerCase().includes(q)); return a.map(c => `<button class="row${c.parent && !q ? ' sub' : ''}" data-id="${esc(c.id)}" aria-pressed="${multi ? set.has(c.id) : c.id === cur}">${bubble(c)}<span class="grow">${esc(c.name)}</span>${(multi ? set.has(c.id) : c.id === cur) ? icon('check') : ''}</button>`).join('') || '<p class="mut pad">ไม่พบหมวดนี้ ลองพิมพ์คำอื่นหรือเพิ่มหมวดใหม่</p>'; };
+    const list = q => { const a = catTree(type).filter(c => !q || `${c.name} ${c.kw || ''} ${descOf(c)}`.toLowerCase().includes(q)); return a.map(c => `<button class="row${c.parent && !q ? ' sub' : ''}" data-id="${esc(c.id)}" aria-pressed="${multi ? set.has(c.id) : c.id === cur}">${bubble(c)}<span class="grow">${esc(c.name)}${descOf(c) ? `<small>${esc(descOf(c))}</small>` : ''}</span>${(multi ? set.has(c.id) : c.id === cur) ? icon('check') : ''}</button>`).join('') || '<p class="mut pad">ไม่พบหมวดนี้ ลองพิมพ์คำอื่นหรือเพิ่มหมวดใหม่</p>'; };
     const d = sheet({ title, cls: 'tall', body: `<div class="search">${icon('search')}<input id="cat-q" type="search" placeholder="ค้นหาหมวด" aria-label="ค้นหาหมวด">${clearBtn()}</div><div class="rows" id="cat-l"></div>`, foot: multi ? '<button class="btn pri" id="cat-ok">ใช้หมวดที่เลือก</button>' : `<button class="btn" id="cat-new">${icon('plus')}หมวดใหม่</button>`, onClose: () => ok(out) });
     const draw = () => { $('#cat-l', d).innerHTML = list($('#cat-q', d).value.trim().toLowerCase()); }; draw();
     $('#cat-q', d).oninput = draw;
@@ -245,16 +247,18 @@ function formSheet({ title, body, del, onSave }) {
 }
 function editCat(id, type = 'expense') {
   const c = id ? get('cats', id) : { name: '', type, icon: 'tag', color: 0, kw: '', parent: null, order: nextOrder(type) }, kids = S.cats.filter(x => x.parent === id && id);
-  return formSheet({
+  const p = formSheet({
     title: id ? 'แก้ไขหมวด' : `หมวด${TYPES[type]}ใหม่`,
-    body: field('ชื่อหมวด', `<span class="cx"><input name="name" maxlength="60" value="${esc(c.name)}" placeholder="เช่น ค่าเรียนพิเศษ">${clearBtn(1)}</span>`) + (kids.length ? '' : field('อยู่ใต้หมวด', `<select name="parent">${opts([['', 'ไม่มี (เป็นหมวดหลัก)'], ...catsBy(c.type).filter(x => !x.parent && x.id !== id).map(x => [x.id, x.name])], c.parent || '')}</select>`)) + field('คำที่ช่วยเดาหมวดนี้', `<span class="cx"><input name="kw" maxlength="500" value="${esc(c.kw || '')}" placeholder="เว้นวรรคระหว่างคำ">${clearBtn(1)}</span>`, 'เมื่อบันทึกมีคำเหล่านี้ แอพจะเลือกหมวดนี้ให้') + `<div class="fld"><span>สี</span>${swatches(c.color)}</div><div class="fld"><span>ไอคอน</span>${iconGrid(c.icon, c.color, id ? '' : c.type === 'income' ? 'income' : 'food')}</div>`,
-    onSave: async d => { const name = val(d, 'name').trim(); if (!name) return bad(d, 'name', 'ใส่ชื่อหมวดก่อน'); const v = { ...c, id: id || uid(), name, parent: val(d, 'parent') || null, kw: val(d, 'kw').trim(), color: +val(d, 'color'), icon: val(d, 'icon') || c.icon }; return await commit([up('cats', v)], id ? 'แก้ไขหมวดแล้ว' : 'เพิ่มหมวดแล้ว') && v.id; },
+    body: field('ชื่อหมวด', `<span class="cx"><input name="name" maxlength="60" value="${esc(c.name)}" placeholder="เช่น ค่าเรียนพิเศษ">${clearBtn(1)}</span>`) + (kids.length ? '' : field('อยู่ใต้หมวด', `<select name="parent">${opts([['', 'ไม่มี (เป็นหมวดหลัก)'], ...catsBy(c.type).filter(x => !x.parent && x.id !== id).map(x => [x.id, x.name])], c.parent || '')}</select>`)) + `<div id="cat-desc"${c.parent ? ' hidden' : ''}>${field('คำอธิบาย (ไม่บังคับ)', `<span class="cx"><input name="desc" maxlength="${DESCMAX}" value="${esc(c.desc || '')}" placeholder="เช่น ค่าไฟ ค่าน้ำ อินเทอร์เน็ต">${clearBtn(1)}</span>`)}</div>` + field('คำที่ช่วยเดาหมวดนี้', `<span class="cx"><input name="kw" maxlength="500" value="${esc(c.kw || '')}" placeholder="เว้นวรรคระหว่างคำ">${clearBtn(1)}</span>`, 'เมื่อบันทึกมีคำเหล่านี้ แอพจะเลือกหมวดนี้ให้') + `<div class="fld"><span>สี</span>${swatches(c.color)}</div><div class="fld"><span>ไอคอน</span>${iconGrid(c.icon, c.color, id ? '' : c.type === 'income' ? 'income' : 'food')}</div>`,
+    onSave: async d => { const name = val(d, 'name').trim(); if (!name) return bad(d, 'name', 'ใส่ชื่อหมวดก่อน'); const v = { ...c, id: id || uid(), name, parent: val(d, 'parent') || null, kw: val(d, 'kw').trim(), color: +val(d, 'color'), icon: val(d, 'icon') || c.icon }, desc = val(d, 'desc').trim(); if (!v.parent && (desc || c.desc)) v.desc = desc; return await commit([up('cats', v)], id ? 'แก้ไขหมวดแล้ว' : 'เพิ่มหมวดแล้ว') && v.id; },
     del: id && !['other', 'otherin'].includes(id) && (async () => {
       const ts = S.txns.filter(t => t.cid === id), rs = S.recurs.filter(r => r.cid === id); let to = c.type === 'income' ? 'otherin' : 'other';
       if (ts.length || rs.length) { const p = await pickCat({ type: c.type, title: `ย้าย ${ts.length} รายการไปหมวดไหน` }); if (!p) return false; if (p === id) { toast('เลือกหมวดอื่นที่ไม่ใช่หมวดที่จะลบ', { bad: true }); return false; } to = p; }
       return commit([...ts.map(t => up('txns', { ...t, cid: to })), ...rs.map(r => up('recurs', { ...r, cid: to })), ...kids.map(k => up('cats', { ...k, parent: null })), ...S.budgets.filter(b => b.cids.includes(id)).map(b => { const cids = b.cids.filter(x => x !== id); return cids.length ? up('budgets', { ...b, cids }) : rm('budgets', b.id); }), rm('cats', id)], 'ลบหมวดแล้ว');
     }),
   });
+  const d = $('dialog:last-of-type'), up1 = $('[name=parent]', d); if (up1) up1.onchange = () => { $('#cat-desc', d).hidden = !!up1.value; };
+  return p;
 }
 function editWallet(id) {
   const w = id ? get('wallets', id) : { name: '', kind: 'bank', icon: 'landmark', color: S.wallets.length % COLORS.length, init: 0, inTotal: true, order: S.wallets.length }, bal = id ? balances().get(id) : 0;
