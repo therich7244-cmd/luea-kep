@@ -20,7 +20,7 @@ const CATNAMES = {
 const catKey = s => String(s ?? '').toLowerCase().normalize('NFC').replace(/ํา/g, 'ำ').replace(/\band\b|และ|&/g, '').replace(/[\s,./()_-]+/g, '');
 const CATNAME_MAP = Object.fromEntries(Object.entries(CATNAMES).map(([ty, o]) => [ty, new Map(Object.entries(o).flatMap(([id, l]) => l.split('|').map(n => [catKey(n), { id, sub: n.endsWith('*') }]).map(([k, v]) => [k.replace('*', ''), v])))]));
 // คืน { id, sub } เมื่อรู้จักชื่อนี้และหมวดปลายทางยังเปิดใช้อยู่
-const aliasCat = (name, type) => { const a = CATNAME_MAP[type]?.get(catKey(name)), c = a && get('cats', a.id); return c && !c.off && c.type === type ? a : null; };
+const aliasCat = (name, type) => { const a = CATNAME_MAP[type]?.get(catKey(name)), c = a && get('cats', a.id); return c && !offCat(c) && c.type === type ? a : null; };
 const isDebtName = n => /^(debt|loan|repayment|debt collection|หนี้|หนี้สิน|เงินกู้|ให้ยืม|กู้ยืม|ชำระหนี้|ชำระคืน|เก็บหนี้|ทวงหนี้)$/i.test(n.trim());
 
 const isIncomeName = n => S.cats.some(c => c.type === 'income' && catKey(c.name) === catKey(n)) || (!CATNAME_MAP.expense.has(catKey(n)) && (CATNAME_MAP.income.has(catKey(n)) || /^(incoming transfer|debt|debt collection)$/i.test(n) || /income|salary|pension|dividend|รายได้|รายรับ|เงินเดือน|บำนาญ|เบี้ยยังชีพ|ปันผล/i.test(n)));
@@ -32,7 +32,7 @@ const shiftHTML = (a, hold) => { if (!a.length) return ''; const b = balances();
 // หมวดที่บันทึกชี้ไปอย่างชัดเจน: มีคำใบ้ยาวพอ และชี้ไปกลุ่มหมวดเดียว  คำอังกฤษต้องตรงทั้งคำ
 function noteHits(note, type, skip = null) {
   const q = note.toLowerCase(), out = new Map();
-  for (const c of S.cats) if (!c.off && c.type === type && c.id !== skip) for (const k of [c.name, ...(c.kw || '').split(/\s+/), ...(MORE_KW[c.id] || '').split(' ')]) {
+  for (const c of S.cats) if (!offCat(c) && c.type === type && c.id !== skip) for (const k of [c.name, ...(c.kw || '').split(/\s+/), ...(MORE_KW[c.id] || '').split(' ')]) {
     const w = k.toLowerCase(); if (w.length < 2 || !q.includes(w) || (/^[\x20-\x7e]+$/.test(w) && !new RegExp(`(?:^|[^a-z0-9])${rx(w)}(?:$|[^a-z0-9])`).test(q))) continue;
     const r = rootCat(c).id, o = out.get(r); if (!o || w.length > o.len) out.set(r, { id: c.id, len: w.length });
   }
@@ -46,7 +46,7 @@ function suggestCats(plan) {
     if (t.type === 'transfer' || !t.srcCat || t.noReport || made.has(t.cid) || !t.note || t.auto) continue; const n = t.note.toLowerCase().trim(), k = `${t.type}|${t.cid}|${n}`;
     if (!memo.has(k)) {
       const cur = get('cats', t.cid), hits = noteHits(n, t.type), strong = [...hits].filter(([, h]) => h.len >= 4), p = get('cats', past.get(t.type + '|' + n)); let to = null;
-      if (cur && p && !p.off && rootCat(p).id !== rootCat(cur).id) to = p.id; else if (cur && !hits.has(rootCat(cur).id) && strong.length === 1) to = strong[0][1].id;
+      if (cur && p && !offCat(p) && rootCat(p).id !== rootCat(cur).id) to = p.id; else if (cur && !hits.has(rootCat(cur).id) && strong.length === 1) to = strong[0][1].id;
       memo.set(k, to);
     }
     const to = memo.get(k); if (!to) continue; if (!groups.has(k)) groups.set(k, { k, note: t.note, type: t.type, from: t.cid, to, ids: [], sum: 0 }); const g = groups.get(k); g.ids.push(t.id); g.sum += t.amt;

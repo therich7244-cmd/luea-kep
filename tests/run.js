@@ -162,6 +162,29 @@ test('ซิงก์: เครื่องใหม่ไม่ทำให้
   merge({ cats: all.map(c => c.id === 'toll' ? { ...c, mt: 9 } : c) }); same(get('S.cats.map(c => c.id)').filter(i => NEWIDS.includes(i)), ['elec', 'toll']);
 });
 
+// ---------- เก็บหมวดเข้ากรุ ----------
+const mk = (id, x = {}) => ({ id, name: id, type: 'expense', icon: 'tag', color: 0, kw: '', parent: null, order: 0, off: false, ...x });
+const CAR = () => [mk('car', { name: 'รถ', order: 0 }), mk('fuel', { name: 'น้ำมัน', kw: 'เติมถัง', parent: 'car', order: 1000 }), mk('loan', { name: 'ผ่อนรถ', parent: 'car', order: 2000 }), mk('home', { name: 'บ้าน', order: 3000 }), mk('other', { name: 'อื่นๆ', order: 9000 })];
+const offs = () => get('S.cats.filter(offCat).map(c => c.id)').sort(), flip = (ids, on) => use(app('catOffOps', ids, on));
+test('กรุ: เก็บหมวดหลัก หมวดย่อยถูกซ่อนตาม แก้ระเบียนเดียว และกลับมาเหมือนเดิม', () => {
+  load({ cats: CAR() }); same(app('catOffOps', ['car'], true).map(o => o.id), ['car']); flip(['loan'], true); same(offs(), ['loan']); flip(['car'], true); same(offs(), ['car', 'fuel', 'loan']); same(get('catTree("expense").map(c => c.id)'), ['home', 'other']); same(get('offTree("expense").map(c => c.id)'), ['car', 'fuel', 'loan']);
+  flip(['car'], false); same(offs(), ['loan'], 'หมวดย่อยที่เก็บไว้ก่อนแล้วยังอยู่ในกรุ'); flip(['loan'], false); same(byId(get('S.cats')), byId(CAR()));
+});
+test('กรุ: เรียกหมวดย่อยกลับ ได้หมวดหลักด้วย แต่หมวดย่อยอื่นยังอยู่ในกรุ', () => { load({ cats: CAR() }); flip(['car'], true); flip(['fuel'], false); same(offs(), ['loan']); });
+test('กรุ: เลือกหมวดหลักพร้อมหมวดย่อย แล้วเรียกหมวดหลักกลับ ได้ครบ', () => { load({ cats: CAR() }); flip(['car', 'fuel', 'loan'], true); flip(['car'], false); same(offs(), []); });
+test('กรุ: หมวดอื่นๆ เก็บไม่ได้ แม้หมวดหลักของมันถูกเก็บ', () => { load({ cats: CAR() }); same(app('catOffOps', ['other'], true), []); load({ cats: [mk('car'), mk('other', { parent: 'car' })] }); flip(['car'], true); same(offs(), ['car']); same(get('catTree("expense").map(c => c.id)'), ['other']); });
+test('กรุ: ยอดเงิน ยอดตามหมวด และรายการเดิมไม่เปลี่ยน', () => {
+  const d = { ...base(), cats: CAR(), wallets: [wallet('a')], txns: [tx('1', 'expense', 500, TODAY, { cid: 'fuel', note: 'เติมถัง' }), tx('2', 'expense', 700, TODAY, { cid: 'car' })], budgets: [{ id: 'b', cids: ['car'], amt: 9000, kind: 'month', roll: false, created: TODAY }] };
+  load(d); const snap = () => get('[[...balances()], S.txns, S.budgets, S.txns.map(t => [catOf(t).name, rootCat(catOf(t)).name])]'), was = snap(); flip(['car'], true); same(snap(), was);
+});
+test('กรุ: ไม่เดาหรือเสนอหมวดในกรุ เรียกกลับแล้วเดาได้เหมือนเดิม', () => {
+  const g = () => get('guessCat("เติมถัง", "expense")?.id ?? null'); load({ cats: CAR(), txns: [tx('1', 'expense', 500, TODAY, { cid: 'fuel', note: 'เติมถัง' }), tx('2', 'expense', 500, TODAY, { cid: 'fuel', note: 'เติมถัง' })] }); same([g(), get('tops("expense").length'), get('frequent("expense")[0].id')], ['fuel', 1, 'fuel']);
+  flip(['car'], true); same([g(), get('tops("expense").length'), get('frequent("expense").map(c => c.id)')], [null, 0, ['home', 'other']]); flip(['car'], false); same(g(), 'fuel');
+});
+test('กรุ: สถานะอยู่ครบหลังสำรองและซิงก์', () => {
+  load({ cats: CAR() }); same(app('cleanData', { cats: [mk('x', { off: true })] }).cats[0].off, true); merge({ cats: [{ ...CAR()[0], off: true, mt: 20 }] }); same(offs(), ['car', 'fuel', 'loan']);
+});
+
 // ---------- ช่องจดเร็ว ----------
 const line = (s, cats = get('defaultCats()')) => { load({ wallets: get('defaultWallets()'), cats }); return app('parseLine', s).map(r => [r.type, r.amt, r.date, r.cid]); };
 test('parseLine: รายจ่ายหนึ่งรายการ', () => same(line('กาแฟ 65'), [['expense', 6500, TODAY, 'cafe']]));

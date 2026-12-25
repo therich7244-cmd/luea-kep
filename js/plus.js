@@ -60,7 +60,7 @@ const TOPS = [0, 5, 8, 10], topN = () => TOPS.includes(S.meta.top) ? S.meta.top 
 const tops = type => cached('tops' + type, () => {
   const T = today(), m = new Map();
   for (const t of sorted()) {
-    if (t.date > T) continue; if (diffDays(t.date, T) > 365) break; const c = get('cats', t.cid); if (t.type !== type || !c || c.off || t.debtId || t.recurId || t.fx || t.grp || t.noReport) continue;
+    if (t.date > T) continue; if (diffDays(t.date, T) > 365) break; const c = get('cats', t.cid); if (t.type !== type || !c || offCat(c) || t.debtId || t.recurId || t.fx || t.grp || t.noReport) continue;
     const k = t.cid + '|' + t.note.toLowerCase().trim(); let e = m.get(k); if (!e) m.set(k, e = { t, n: 0, w: 0, a: new Map() }); e.n++; e.w += .5 ** (diffDays(t.date, T) / 45); e.a.set(t.amt, (e.a.get(t.amt) || 0) + 1);
   }
   return [...m.values()].filter(e => e.n > 1).sort((a, b) => b.w - a.w).slice(0, 10).map(({ t, n, a }) => { const [amt, k] = [...a].sort((x, y) => y[1] - x[1])[0]; return { t, amt: k > 1 && k * 2 > n ? amt : 0, same: k >= 3 && k * 2 > n && !walOf(t.wid).off, label: t.note || get('cats', t.cid).name }; });

@@ -122,7 +122,11 @@ const NOWAL = { id: '', name: 'ไม่ทราบกระเป๋า', icon
 const catOf = t => t.type === 'transfer' ? TRCAT : t.debtId ? DEBTCAT : get('cats', t.cid) || NOCAT;
 const walOf = id => get('wallets', id) || NOWAL;
 const rootCat = c => (c.parent && get('cats', c.parent)) || c;
-const catsBy = type => S.cats.filter(c => c.type === type && !c.off).sort((a, b) => a.order - b.order);
+// หมวดที่ต้องมีไว้รองรับรายการที่ไม่มีหมวด ลบหรือเก็บเข้ากรุไม่ได้
+const KEEPCAT = new Set(['other', 'otherin']);
+// อยู่ในกรุ: เก็บเอง หรือหมวดหลักถูกเก็บ (js/archive.js)
+const offCat = c => !!c && !KEEPCAT.has(c.id) && !!(c.off || (c.parent && get('cats', c.parent)?.off));
+const catsBy = type => S.cats.filter(c => c.type === type && !offCat(c)).sort((a, b) => a.order - b.order);
 // หมวดใหม่ต่อท้ายหมวดชนิดเดียวกันเสมอ
 const STEP = 1000, nextOrder = type => Math.max(-STEP, ...S.cats.filter(c => c.type === type).map(c => +c.order || 0)) + STEP;
 // เรียงแบบหมวดแม่ตามด้วยหมวดย่อย
