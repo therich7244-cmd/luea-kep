@@ -24,7 +24,7 @@ const DEFKW = new Map([...EXP, ...INC].map(c => [c[0], new Set([c[1], ...c[4].sp
 function matchKw(text, type = null, skip = null) {
   const q = text.toLowerCase(); let cat = null, len = 1, own = false;
   const scan = (f, more) => {
-    for (const c of S.cats) if (!c.off && c.id !== skip && (!type || c.type === type)) for (const k of f(c)) {
+    for (const c of S.cats) if (!offCat(c) && c.id !== skip && (!type || c.type === type)) for (const k of f(c)) {
       const w = k.toLowerCase(); if (k.length < len || !q.includes(w)) continue; const mine = !more && !DEFKW.get(c.id)?.has(w);
       if (k.length > len || (cat && (mine !== own ? mine : c.parent === cat.id))) { cat = c; len = k.length; own = mine; }
     }
@@ -34,7 +34,7 @@ function matchKw(text, type = null, skip = null) {
 }
 function guessCat(note, type = null) {
   const q = note.toLowerCase().trim(); if (!q) return null;
-  const past = sorted().find(t => { if (!t.note || t.note.toLowerCase().trim() !== q) return false; const c = get('cats', t.cid); return c && !c.off && (!type || c.type === type); }); // เคยจดข้อความนี้ ใช้หมวดเดิม
+  const past = sorted().find(t => { if (!t.note || t.note.toLowerCase().trim() !== q) return false; const c = get('cats', t.cid); return c && !offCat(c) && (!type || c.type === type); }); // เคยจดข้อความนี้ ใช้หมวดเดิม
   return past ? get('cats', past.cid) : matchKw(q, type).cat;
 }
 // จำคำใหม่เมื่อผู้ใช้เลือกหมวดเอง: เติมคำลงใน "คำที่ช่วยเดาหมวดนี้" ซึ่งผู้ใช้เห็นและแก้ได้ คืน { ops, word }
@@ -43,7 +43,7 @@ function learnWord(note, cid) {
   const word = note.replace(/#\S+/g, ' ').split(/[\s,()]+/).map(w => w.replace(/^(ซื้อ|กิน|จ่าย|ไป)(?=..)/, '').toLowerCase()).find(w => w.length > 1 && w.length <= 30 && !/\d/.test(w) && !['ค่า', 'ร้าน', 'กับ', 'ของ', 'ให้', 'ที่', 'และ', 'the'].includes(w));
   if (!word) return none;
   const has = x => (x.kw || '').split(/\s+/).filter(Boolean), was = S.cats.filter(x => x.id !== cid && x.type === c.type && has(x).some(k => k.toLowerCase() === word)), know = has(c).some(k => k.toLowerCase() === word), kw = know ? c.kw : [...has(c), word].join(' ');
-  const rival = S.cats.filter(x => x.id !== cid && x.type === c.type && !x.off).flatMap(x => [x.name, ...has(x), ...(MORE_KW[x.id] || '').split(' ')]).some(k => k.toLowerCase() !== word && k.length >= word.length && note.toLowerCase().includes(k.toLowerCase()));
+  const rival = S.cats.filter(x => x.id !== cid && x.type === c.type && !offCat(x)).flatMap(x => [x.name, ...has(x), ...(MORE_KW[x.id] || '').split(' ')]).some(k => k.toLowerCase() !== word && k.length >= word.length && note.toLowerCase().includes(k.toLowerCase()));
   if (rival || kw.length > 500 || (know && !was.length)) return none;
   return { word, ops: [up('cats', { ...c, kw }), ...was.map(x => up('cats', { ...x, kw: has(x).filter(k => k.toLowerCase() !== word).join(' ') }))] };
 }

@@ -132,7 +132,7 @@ function planImport(rows, { at, map, order, names = {}, wals = {} }, walletId) {
   // ชื่อหมวดในไฟล์: ตรงกับในแอพ > ที่ผู้ใช้เลือก (names) > ชื่อที่รู้จัก (js/mapcat.js) > สร้างใหม่
   const cat = (name, type, t) => {
     if (!name) { t.auto = true; return guess(t.note, type); } t.srcCat = name; const k = type + norm(name); let e = out.names.get(k);
-    if (!e) { const c = S.cats.find(x => x.type === type && norm(x.name) === norm(name)), a = c ? null : aliasCat(name, type), def = c?.id || a?.id || 'new', to = names[k] && (names[k] === 'new' || get('cats', names[k])) ? names[k] : def; e = { k, name, type, how: c ? 'same' : a ? 'alias' : 'new', def, to, sub: !!a?.sub, n: 0 }; out.names.set(k, e); }
+    if (!e) { const m = S.cats.filter(x => x.type === type && norm(x.name) === norm(name)), c = m.find(x => !offCat(x)) || m[0], a = c ? null : aliasCat(name, type), def = c?.id || a?.id || 'new', to = names[k] && (names[k] === 'new' || get('cats', names[k])) ? names[k] : def; e = { k, name, type, how: c ? 'same' : a ? 'alias' : 'new', def, to, sub: !!a?.sub, n: 0 }; out.names.set(k, e); }
     e.n++; if (e.sub && e.to === e.def && !t.note) { t.note = name; t.blank = true; }
     if (e.to !== 'new') { if (/^(uncategorized|ไม่มีหมวดหมู่|ไม่ได้จัดหมวดหมู่)$/i.test(name) && e.to === e.def && t.note) { t.auto = true; return guess(t.note, type); } return e.to; }
     if (!out.cats.has(k)) out.cats.set(k, { id: uid(), name: name.slice(0, 60), type, icon: guessIcon(name, type), color: out.cats.size % COLORS.length, kw: '', parent: null, order: nextOrder(type) + out.cats.size });

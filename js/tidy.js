@@ -5,12 +5,11 @@
 const SAMEWORD = ['taxi|แท็กซี่|ค่าแท็กซี่', 'parking|parking fees|ที่จอดรถ|ค่าที่จอดรถ|ค่าจอดรถ', 'water bill|ค่าน้ำ|ค่าน้ำประปา', 'electricity bill|ค่าไฟ|ค่าไฟฟ้า', 'phone bill|ค่าโทรศัพท์|ค่ามือถือ', 'internet bill|อินเทอร์เน็ต|ค่าอินเทอร์เน็ต|ค่าเน็ต', 'gas bill|ค่าแก๊ส', 'restaurant|restaurants|ร้านอาหาร', 'clothing|clothes|เสื้อผ้า', 'footwear|shoes|รองเท้า', 'electronics|อุปกรณ์อิเล็กทรอนิกส์', 'doctor|หมอ|หาหมอ|ค่าหมอ', 'pharmacy|ร้านขายยา|ค่ายา|ยา', 'sports|sport|กีฬา', 'fitness|ฟิตเนส', 'movies|movie|ภาพยนตร์|ดูหนัง', 'games|game|เกม|เกมส์', 'books|book|หนังสือ', 'makeup|cosmetics|เครื่องสำอาง', 'children|kids|เด็ก|ลูก', 'tax|taxes|ภาษี', 'funeral|งานศพ', 'marriage|wedding|งานแต่งงาน|งานแต่ง', 'charity|การกุศล']
   .map(l => l.split('|').map(catKey));
 const CATDEF = new Map([...EXP, ...INC].map(c => [c[0], catKey(c[1])]));
-const KEEPCAT = new Set(['other', 'otherin']);
 
 function tidyPlan() {
   const n = groupBy(S.txns, t => t.cid), cnt = id => n.get(id)?.length || 0, kids = new Set(S.cats.map(c => c.parent).filter(Boolean)), merge = [], place = [], gone = new Map(), under = new Map();
   // หมวดมาตรฐานที่ผู้ใช้เปลี่ยนชื่อเป็นเรื่องอื่นไปแล้ว ไม่ใช้เป็นปลายทาง
-  const std = (name, type) => { const a = aliasCat(name, type) || [...CATDEF].filter(([, k]) => k === catKey(name)).map(([id]) => ({ id, sub: false })).find(x => get('cats', x.id)?.type === type && !get('cats', x.id).off); if (!a) return null; const c = get('cats', a.id), k = catKey(c.name); return k === CATDEF.get(a.id) || CATNAME_MAP[type].get(k)?.id === a.id ? a : null; };
+  const std = (name, type) => { const a = aliasCat(name, type) || [...CATDEF].filter(([, k]) => k === catKey(name)).map(([id]) => ({ id, sub: false })).find(x => get('cats', x.id)?.type === type && !offCat(get('cats', x.id))); if (!a) return null; const c = get('cats', a.id), k = catKey(c.name); return k === CATDEF.get(a.id) || CATNAME_MAP[type].get(k)?.id === a.id ? a : null; };
   for (const type of ['expense', 'income']) {
     const sets = new Map();
     for (const c of catsBy(type)) {
@@ -25,7 +24,7 @@ function tidyPlan() {
   }
   const eff = id => gone.get(id) || id;
   for (const c of S.cats) {
-    if (c.off || CATDEF.has(c.id) || gone.has(c.id) || kids.has(c.id)) continue;
+    if (offCat(c) || CATDEF.has(c.id) || gone.has(c.id) || kids.has(c.id)) continue;
     const a = std(c.name, c.type), par = c.parent && get('cats', eff(c.parent)) ? rootCat(get('cats', eff(c.parent))).id : ''; let to = a?.id;
     if (!to) { const h = [...noteHits(c.name, c.type, c.id).values()].map(x => [rootCat(get('cats', eff(x.id))).id, x.len]), r = [...new Set(h.filter(x => x[1] >= 4).map(x => x[0]))]; if (r.length === 1 && !h.some(x => x[0] === par)) to = r[0]; }
     if (!to) continue; const p = rootCat(get('cats', eff(to))).id; if (p === c.id || KEEPCAT.has(p) || par === p) continue;
@@ -41,10 +40,10 @@ function tidyPlan() {
     const top = [...per].sort((a, b) => b[1] - a[1])[0], major = top && top[1] >= 3 && top[1] * 4 >= all * 3 ? top[0] : null, hits = new Map();
     for (const h of noteHits(g.note, g.type).values()) { const r = root(h.id), o = hits.get(r); if (!o || h.len > o.len) hits.set(r, { id: eff(h.id), len: h.len }); }
     for (const [cid, l] of g.m) {
-      const loose = !cid || KEEPCAT.has(cid); if (!loose && !CATDEF.has(eff(cid))) continue; const cur = root(cid); let to = null;
+      const loose = !cid || KEEPCAT.has(cid); if (offCat(get('cats', cid))) continue; if (!loose && !CATDEF.has(eff(cid))) continue; const cur = root(cid); let to = null;
       if (major) { if (major !== cur) to = [...g.m].filter(([c]) => c && root(c) === major).sort((a, b) => b[1].length - a[1].length)[0][0]; }
       else if (!hits.has(cur) && hits.size) { const s = [...hits.values()].filter(h => h.len >= (loose ? 3 : 4)); if (s.length === 1) to = s[0].id; }
-      if (to && !KEEPCAT.has(to)) fix.push({ k: 'f' + k + '|' + cid, note: g.show, type: g.type, from: cid, to: eff(to), ids: l.map(t => t.id), n: l.length, sum: sum(l, t => t.amt) });
+      if (to && !KEEPCAT.has(to) && !offCat(get('cats', eff(to)))) fix.push({ k: 'f' + k + '|' + cid, note: g.show, type: g.type, from: cid, to: eff(to), ids: l.map(t => t.id), n: l.length, sum: sum(l, t => t.amt) });
     }
   }
   fix.sort((a, b) => b.n - a.n || b.sum - a.sum);
