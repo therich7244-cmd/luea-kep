@@ -1,5 +1,5 @@
 // ทำให้เปิดแอพได้โดยไม่มีอินเทอร์เน็ต  เปลี่ยนเลขรุ่นทุกครั้งที่แก้ไฟล์
-const CACHE = 'luea-kep-2.14.1';
+const CACHE = 'luea-kep-2.15.0';
 const FILES = ['./', 'index.html', 'about.html', 'privacy.html', 'terms.html', 'styles.css', 'manifest.webmanifest', 'js/icons.js', 'js/fflate.js', 'js/config.js', 'js/core.js', 'js/db.js', 'js/data.js', 'js/io.js', 'js/anim.js', 'js/charts.js', 'js/ui.js', 'js/views.js', 'js/quick.js', 'js/fx.js', 'js/plus.js', 'js/purse.js', 'js/help.js', 'js/mapcat.js', 'js/tidy.js', 'js/sort.js', 'js/newcat.js', 'js/hold.js', 'js/voice.js', 'js/qrcode.js', 'js/share.js', 'js/sync.js', 'js/app.js', 'fonts/anuphan-thai-wght-normal.woff2', 'fonts/anuphan-latin-wght-normal.woff2', 'icons/icon-192.png', 'icons/icon-180.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('luea-kep-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
