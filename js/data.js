@@ -116,6 +116,20 @@ async function loadAll() {
   DEL.clear(); const m = r[STORES.indexOf('meta')]; for (const x of m) if (x.id.startsWith('del|')) DEL.set(x.id.slice(4), x.t); SY.rec = m.find(x => x.id === 'sync') || null;
   reindex(); SY.paint();
 }
+// เปิดและอ่านข้อมูลตอนเริ่มแอพ ถ้าไม่ได้ให้รอครึ่งวินาทีแล้วลองอีกครั้งเดียว คืน false เมื่อยังอ่านไม่ได้ (ห้ามถือว่าไม่มีข้อมูล)
+async function openData(wait = 500) {
+  for (let i = 0; i < 2; i++) {
+    if (i) { DB.db?.close(); DB.db = null; await new Promise(r => setTimeout(r, wait)); }
+    if (await DB.open()) try { await loadAll(); return true; } catch { /* ลองใหม่ */ }
+  }
+  DB.bad = true; return false;
+}
+// เริ่มโหมดชั่วคราวหลังผู้ใช้เลือกเอง: ข้อมูลอยู่ในหน่วยความจำเท่านั้น ของเดิมในเครื่องไม่ถูกอ่านหรือเขียนทับ
+function startMemory() {
+  DB.memory = true; for (const s of STORES) if (s !== 'meta') S[s] = [];
+  S.wallets = defaultWallets(); S.cats = defaultCats(); S.meta = { ...DEF_META, started: today(), demo: false };
+  DEL.clear(); SY.rec = null; undoOps = null; reindex(); SY.paint();
+}
 
 // ---------- ยอดเงิน ----------
 const byNew = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.created || 0) - (a.created || 0) || (a.id < b.id ? 1 : -1);
