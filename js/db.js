@@ -2,14 +2,16 @@
 'use strict';
 const STORES = ['wallets', 'cats', 'txns', 'budgets', 'goals', 'debts', 'recurs', 'files', 'meta'];
 const DB = {
-  db: null, memory: false,
+  // bad = เปิดหรืออ่านข้อมูลไม่ได้ในรอบนี้ (ดู openData)  memory = ผู้ใช้เลือกใช้ชั่วคราว ไม่อ่านและไม่เขียนลงเครื่อง
+  db: null, bad: false, memory: false,
+  // คืน true เมื่อเปิดได้ เปิดไม่ได้คืน false โดยไม่เปลี่ยนโหมดเอง
   open() {
     return new Promise(done => {
-      const fail = () => { DB.memory = true; done(false); };
+      let over = false; const end = ok => { if (!over) { over = true; done(ok); } }, fail = () => end(false);
       try {
         const r = indexedDB.open(APP.id, APP.schema);
         r.onupgradeneeded = () => { for (const s of STORES) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' }); };
-        r.onsuccess = () => { DB.db = r.result; DB.db.onversionchange = () => DB.db.close(); done(true); };
+        r.onsuccess = () => { const db = r.result; if (over) return db.close(); DB.db = db; db.onversionchange = () => db.close(); end(true); };
         r.onerror = r.onblocked = fail;
       } catch { fail(); }
     });

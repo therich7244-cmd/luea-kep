@@ -23,7 +23,7 @@ function route() { let r = location.hash.slice(1); if (r === 'add') { history.re
 
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && A[el.dataset.act]) { if (el.tagName !== 'A') e.preventDefault(); A[el.dataset.act](el, e); } });
 document.addEventListener('change', e => { const c = e.target.dataset.ch, f = e.target.dataset.file; if (c && C[c]) C[c](e.target.value); if (f && e.target.files[0]) { A[f](e.target.files[0]); e.target.value = ''; } });
-document.addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,select,textarea,dialog')) return; if (e.key === 'n' || e.key === 'ื') { e.preventDefault(); A.add({ dataset: {} }); } if (e.key === '/') { e.preventDefault(); if (ui.route !== 'list') { go('list'); setTimeout(() => $('#q')?.focus(), 60); } else $('#q').focus(); } });
+document.addEventListener('keydown', e => { if ((DB.bad && !DB.memory) || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,select,textarea,dialog')) return; if (e.key === 'n' || e.key === 'ื') { e.preventDefault(); A.add({ dataset: {} }); } if (e.key === '/') { e.preventDefault(); if (ui.route !== 'list') { go('list'); setTimeout(() => $('#q')?.focus(), 60); } else $('#q').focus(); } });
 addEventListener('hashchange', route);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (ui.route === 'options') render(); });
 A.install = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; render(); };
@@ -40,12 +40,23 @@ A.backup = () => {
   const ok = async () => { const pw = $('#bk-pw', d)?.value || ''; if (pw !== ($('#bk-pw2', d)?.value || '')) return toast('รหัสผ่านสองช่องไม่ตรงกัน', { bad: true }); const b = $('#bk-ok', d); b.disabled = true; try { if (await saveFile(`${APP.id}-backup-${stamp()}.json`, await makeBackup(pw), 'application/json')) { d.close(); await setMeta({ lastBackup: today() }, 'บันทึกไฟล์สำรองแล้ว'); } } finally { b.disabled = false; } };
   $('#bk-ok', d).onclick = ok; $('form', d).onsubmit = e => { e.preventDefault(); ok(); };
 };
+// ถามยืนยันก่อนข้อมูลเดิมหายถาวร: ปุ่มที่มี erase กดได้หลังบันทึกไฟล์สำรองแล้ว หรือติ๊กว่าไม่ต้องสำรอง  ไม่มีรายการหรือเป็นตัวอย่าง = ถามแบบเดิม
+const askErase = (title, text, choices) => !S.txns.length || S.meta.sample ? ask(title, text, choices) : new Promise(ok => {
+  let v = null, saved = false; const d = sheet({ title, cls: 'small', body: `<p>${esc(text)}</p><button class="btn" id="er-save">${icon('download')}<span>บันทึกไฟล์สำรองก่อน</span></button><label class="tick"><input type="checkbox" id="er-skip"><span>ไม่ต้องสำรอง ฉันเข้าใจว่าข้อมูลเดิมจะหายถาวร</span></label>`, foot: `<button class="btn" data-v="">ยกเลิก</button>` + choices.map((c, i) => `<button class="btn ${c.cls || 'pri'}" data-v="${i}"${c.erase ? ' disabled' : ''}>${esc(c.label)}</button>`).join(''), onClose: () => ok(v) });
+  const save = $('#er-save', d), skip = $('#er-skip', d), paint = () => $$('footer button', d).forEach(b => { if (choices[b.dataset.v]?.erase) b.disabled = !saved && !skip.checked; });
+  skip.onchange = paint; $$('footer button', d).forEach(b => b.onclick = () => { v = b.dataset.v === '' ? null : choices[+b.dataset.v].v; d.close(); });
+  save.onclick = async () => {
+    if (locked) return; save.disabled = true;
+    try { if (await saveFile(`${APP.id}-backup-${stamp()}.json`, await makeBackup(''), 'application/json')) { saved = true; $('span', save).textContent = 'บันทึกไฟล์สำรองอีกครั้ง'; paint(); await setMeta({ lastBackup: today() }, 'บันทึกไฟล์สำรองแล้ว'); } }
+    catch { toast('บันทึกไฟล์สำรองไม่สำเร็จ ลองอีกครั้ง', { bad: true }); } finally { save.disabled = false; }
+  };
+});
 const askPw = msg => new Promise(ok => { let v = null; const d = sheet({ title: 'ไฟล์นี้มีรหัสผ่าน', cls: 'small', body: `<form class="frm">${msg ? `<p class="late">${msg}</p>` : ''}${field('รหัสผ่านไฟล์', `<span class="cx"><input type="password" id="rs-pw" autocomplete="off" placeholder=" ">${clearBtn(1)}</span>`)}</form>`, foot: '<button class="btn pri" id="rs-ok">เปิดไฟล์</button>', onClose: () => ok(v) }); const g = () => { v = $('#rs-pw', d).value; d.close(); }; $('#rs-ok', d).onclick = g; $('form', d).onsubmit = e => { e.preventDefault(); g(); }; $('#rs-pw', d).focus(); });
 A.restore = async file => {
   const text = await file.text(); let b, pw, msg;
   for (;;) { try { b = await openBackup(text, pw); break; } catch (e) { if (e.message === 'password' || e.message === 'wrong') { pw = await askPw(e.message === 'wrong' ? 'รหัสผ่านไม่ถูกต้อง ลองอีกครั้ง' : msg); if (!pw) return; continue; } return toast(e.message === 'newer' ? 'ไฟล์นี้มาจากแอพรุ่นใหม่กว่า อัปเดตแอพก่อนแล้วลองอีกครั้ง' : 'ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอพ หรือไฟล์เสีย', { bad: true }); } }
   if (!b.data.wallets.length) return toast('ไฟล์สำรองนี้ไม่มีข้อมูลกระเป๋า จึงกู้คืนไม่ได้', { bad: true });
-  const n = b.data.txns.length, c = await ask('กู้คืนข้อมูล', `ไฟล์นี้มี ${nf0.format(n)} รายการ ${b.data.wallets.length} กระเป๋า ตอนนี้ในเครื่องมี ${nf0.format(S.txns.length)} รายการ${SY.on() ? ' ถ้าแทนที่ การซิงก์จะปิดไว้ก่อน' : ''}`, [{ label: 'รวมกับของเดิม', v: 'merge', cls: ' ' }, { label: 'แทนที่ทั้งหมด', v: 'replace' }]); if (!c) return;
+  const n = b.data.txns.length, c = await askErase('กู้คืนข้อมูล', `ไฟล์นี้มี ${nf0.format(n)} รายการ ${b.data.wallets.length} กระเป๋า ตอนนี้ในเครื่องมี ${nf0.format(S.txns.length)} รายการ${SY.on() ? ' ถ้าแทนที่ การซิงก์จะปิดไว้ก่อน' : ''}`, [{ label: 'รวมกับของเดิม', v: 'merge', cls: ' ' }, { label: 'แทนที่ทั้งหมด', v: 'replace', erase: true }]); if (!c) return;
   if (c === 'merge') { const ops = [...mergeOps({ data: b.data, dels: b.dels }), ...b.data.files.filter(f => !get('files', f.id) && !DEL.has('files|' + f.id)).map(f => up('files', f))]; if (ops.length && await commit(ops, 'รวมข้อมูลแล้ว', { merge: true })) SY.touch(); return ops.length ? undefined : toast('ข้อมูลในไฟล์มีอยู่ในเครื่องครบแล้ว'); }
   try { await replaceAll(b.data, { ...b.meta, pin: S.meta.pin, started: today(), lastBackup: S.meta.sample ? null : S.meta.lastBackup }); } catch { return toast('กู้คืนไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ', { bad: true }); }
   ui.wallet = 'all'; ui.f = freshFilter(); render(); toast(`กู้คืนแล้ว ${nf0.format(n)} รายการ`); runRecurs();
@@ -72,11 +83,26 @@ A.import = async file => {
   $('#im-ok', d).onclick = async () => { const ops = importOps(plan, dup, fixIds(), hold), k = ops.filter(o => o.s === 'txns').length; if (await commit(ops, `นำเข้าแล้ว ${nf0.format(k)} รายการ`)) { d.close(); toast(`นำเข้าแล้ว ${nf0.format(k)} รายการ`, { act: 'undo', label: 'เลิกทำ' }); } };
 };
 const fresh = async ({ demo = S.meta.demo } = {}) => { await replaceAll({ wallets: defaultWallets(), cats: defaultCats() }, { started: today(), pin: S.meta.pin, theme: S.meta.theme, year: S.meta.year, currency: S.meta.currency, monthStart: S.meta.monthStart, weekStart: S.meta.weekStart, demo }); ui.wallet = 'all'; ui.f = freshFilter(); go('overview'); try { navigator.storage?.persist?.(); } catch { /* ไม่รองรับ */ } };
-A.wipe = async () => { if (await ask('ลบข้อมูลทั้งหมด', `${nf0.format(S.txns.length)} รายการในเครื่องนี้จะหายไปถาวร${SY.on() ? ' และเลิกซิงก์ สำเนาใน Google Drive ยังอยู่' : ''}`, [{ label: 'ลบทั้งหมด', v: 1, cls: 'dan' }])) { await fresh(); toast('ลบข้อมูลแล้ว'); } };
+A.wipe = async () => { if (await askErase('ลบข้อมูลทั้งหมด', `${nf0.format(S.txns.length)} รายการในเครื่องนี้จะหายไปถาวร${SY.on() ? ' และเลิกซิงก์ สำเนาใน Google Drive ยังอยู่' : ''}`, [{ label: 'ลบทั้งหมด', v: 1, cls: 'dan', erase: true }])) { await fresh(); toast('ลบข้อมูลแล้ว'); } };
 function welcome() {
   const d = sheet({ title: 'ยินดีต้อนรับ', cls: 'hello', body: `<div class="hj">${jar(.62)}</div><h3>จดรายรับรายจ่าย<br>แล้วเห็นว่าเหลือเก็บเท่าไร</h3><p>ใช้ฟรี ไม่ต้องสมัคร ไม่มีโฆษณา ข้อมูลเก็บอยู่ในเครื่องของคุณ</p>${pageFoot()}`, foot: (SHOW_SAMPLE_BUTTON ? '<button class="btn" id="hi-s">ลองด้วยข้อมูลตัวอย่าง</button>' : '') + '<button class="btn pri" id="hi-r">เริ่มจดเลย</button>', onClose: () => { if (!S.wallets.length) fresh(); } });
   AN.jar($('.jar', d), 0);
   $('#hi-s', d)?.addEventListener('click', async () => { await startSample(); d.close(); }); $('#hi-r', d).onclick = async () => { await fresh({ demo: false }); d.close(); setupWallets(); };
+}
+
+// ---------- เปิดข้อมูลในเครื่องไม่ได้ ----------
+// ห้ามเรียก welcome() fresh() หรือ replaceAll() จากตรงนี้ เพราะข้อมูลเดิมน่าจะยังอยู่
+function openFailed() {
+  let done = false; document.body.classList.add('locked');
+  const d = sheet({ title: 'เปิดข้อมูลในเครื่องไม่ได้ ข้อมูลเดิมยังไม่ได้ถูกลบ', cls: 'small lock', body: `<p>ลองปิดแอพนี้ทุกหน้าต่างแล้วเปิดใหม่</p><p>ถ้าเปิดในโหมดส่วนตัวของเบราว์เซอร์ ให้เปิดแบบปกติ</p>`, foot: `<button class="btn" id="of-mem">ใช้ชั่วคราวโดยไม่บันทึก</button><button class="btn pri" id="of-re">${icon('rotate-ccw')}ลองอีกครั้ง</button>`, onClose: () => { if (!done) openFailed(); } });
+  d.addEventListener('cancel', e => e.preventDefault()); d.addEventListener('click', e => { if (e.target === d) e.stopImmediatePropagation(); }, true);
+  $('#of-re', d).onclick = () => location.reload();
+  $('#of-mem', d).onclick = () => { done = true; startMemory(); memBar(); document.body.classList.remove('locked'); d.close(); render(true); };
+}
+// แถบเตือนค้างบนสุดทุกหน้าในโหมดชั่วคราว  --mb = ความสูงของแถบ ใช้เลื่อนหัวแอพลงมาไม่ให้ทับกัน
+function memBar() {
+  const b = document.createElement('div'); b.id = 'mem-bar'; b.setAttribute('role', 'alert'); b.innerHTML = `${icon('triangle-alert')}<span>ตอนนี้ไม่ได้บันทึกลงเครื่อง ข้อมูลจะหายเมื่อปิดแอป</span><a href="#data">ข้อมูลและสำรอง</a>`;
+  $('.main').prepend(b); document.body.classList.add('mem'); const fit = () => document.body.style.setProperty('--mb', b.offsetHeight + 'px'); fit(); addEventListener('resize', fit); document.fonts?.ready.then(fit);
 }
 
 // ---------- รหัสล็อก ----------
@@ -97,21 +123,20 @@ function lock(why) {
 }
 let away = 0, day = today();
 document.addEventListener('visibilitychange', () => { if (document.hidden) { away = Date.now(); return; } if (S.meta.pin && away && Date.now() - away > 6e4) lock(); if (day !== today()) { day = today(); memo.clear(); runRecurs(); if (!document.querySelector('dialog[open]')) render(); } });
-bus && (bus.onmessage = async () => { await loadAll(); undoOps = null; if (!document.querySelector('dialog[open]')) render(); });
+bus && (bus.onmessage = async () => { if (DB.bad) return; await loadAll(); undoOps = null; if (!document.querySelector('dialog[open]')) render(); });
 addEventListener('claude:export', e => { if (ui.route === 'list') e.detail.setRows('#res', filtered().map(t => Object.fromEntries(rowsOf([t])[0].map((v, i) => [HEAD[i], v])))); });
 
 (async function boot() {
   $('#nav').innerHTML = NAV.map(n => n ? `<a href="#${n[0]}" data-r="${n[0]}">${icon(n[1])}${n[2]}</a>` : '<hr>').join('');
   $('#tabs').innerHTML = TABS.map(n => n ? `<a href="#${n[0]}" data-r="${n[0]}" data-tab="1">${icon(n[1])}<span>${n[2]}</span></a>` : `<button class="fab" data-act="add" aria-label="จดรายการ">${icon('plus')}</button>`).join('');
   $$('[data-i]').forEach(e => { e.insertAdjacentHTML('afterbegin', icon(e.dataset.i)); });
-  await DB.open(); try { await loadAll(); } catch { DB.memory = true; }
+  const opened = await openData();
   reindex(); route(); if (!V[ui.route]) render();
   if (S.meta.pin && crypto.subtle) lock();
-  if (!S.wallets.length) welcome(); else { await runRecurs(); const dr = store.get('draft'); if (dr && Date.now() - dr.at < 18e5 && (dr.f.x || dr.f.note) && !locked) txForm(dr.f); else store.set('draft', null); }
+  if (!opened) openFailed(); else if (!S.wallets.length) welcome(); else { await runRecurs(); const dr = store.get('draft'); if (dr && Date.now() - dr.at < 18e5 && (dr.f.x || dr.f.note) && !locked) txForm(dr.f); else store.set('draft', null); }
   if (SY.on() && GD.can()) GD.load().catch(() => { SY.err = 'net'; SY.paint(); });
   // ขอให้เบราว์เซอร์ไม่ลบข้อมูลเอง  ข้าม Firefox เพราะจะเด้งถามผู้ใช้
   if (S.txns.length && !/Firefox\//.test(navigator.userAgent)) (async () => { try { if (!await navigator.storage.persisted()) await navigator.storage.persist(); } catch { /* ไม่รองรับ */ } })();
-  if (DB.memory) toast('เบราว์เซอร์นี้ปิดการเก็บข้อมูลไว้ (อาจเป็นโหมดส่วนตัว) ข้อมูลจะหายเมื่อปิดหน้า', { bad: true });
   if ('serviceWorker' in navigator && !inClaude() && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').then(r => r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('มีรุ่นใหม่พร้อมใช้', { act: 'reload', label: 'เปิดใหม่' }); }); })).catch(() => { /* ใช้ต่อได้ แค่ไม่มีโหมดออฟไลน์ */ });
 })();
 A.reload = () => location.reload();
