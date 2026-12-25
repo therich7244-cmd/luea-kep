@@ -15,10 +15,16 @@ function render(top = false) {
   const w = walOf(ui.wallet); $('#wal-btn').innerHTML = ui.wallet === 'all' ? `${icon('wallet')}<span>ทุกกระเป๋า</span>${icon('chevron-down')}` : `${bubble(w, 's')}<span>${esc(w.name)}</span>${icon('chevron-down')}`;
   $('#wal-btn').hidden = !['overview', 'list', 'reports'].includes(r);
   $$('[data-r]').forEach(a => a.setAttribute('aria-current', a.dataset.r === r || (a.dataset.tab && a.dataset.r === 'budgets' && inPlan(r)) ? 'page' : 'false'));
-  v.mount?.(); AN.run(); scrollTo(0, top === true ? 0 : y);
+  v.mount?.(); AN.run(); scrollTo(0, top === true ? 0 : y); topEdge();
   if (fid) { const e = document.getElementById(fid); if (e && e !== document.activeElement && !(e.tagName === 'SELECT' && matchMedia('(pointer:coarse)').matches)) { // จอสัมผัส: โฟกัสช่องเลือกซ้ำทำให้รายการที่ลอยอยู่เปิดอีกครั้งบน iPhone
     e.focus({ preventScroll: true }); if (e.type === 'search') e.setSelectionRange(e.value.length, e.value.length); } }
 }
+// ข้อความในแถบเขียวสีพื้นเดียวกับแถบบน ถ้าเลื่อนลอดไปครึ่งตัวจะเหลือเศษอักษร จึงซ่อนทั้งชิ้นก่อนถึงขอบ
+function topEdge() {
+  const y = scrollY > 0, edge = $('.top').getBoundingClientRect().bottom + 2; document.body.classList.toggle('scrolled', y);
+  $$('#hero .lbl, #hero .total, #hero .io button, #hero figcaption > *').forEach(e => e.classList.toggle('under', y && e.getBoundingClientRect().top < edge));
+}
+addEventListener('scroll', topEdge, { passive: true }); addEventListener('resize', topEdge);
 function route() { let r = location.hash.slice(1); if (r === 'add') { history.replaceState(null, '', '#overview'); r = 'overview'; if (S.wallets.length && !S.meta.pin) setTimeout(() => document.querySelector('dialog[open]') || A.add({ dataset: {} }), 60); } if (r && !V[r]) return; if (r !== 'list') ui.sel = null; ui.route = r || 'overview'; const k = ui.route !== 'list' && ui.back; if (k) { ui.back = null; if (k.r === ui.route) { ui.f = k.f; ui.wallet = k.wallet; } } render(true); if (k && k.r === ui.route) scrollTo(0, k.y); }
 
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && A[el.dataset.act]) { if (el.tagName !== 'A') e.preventDefault(); A[el.dataset.act](el, e); } });

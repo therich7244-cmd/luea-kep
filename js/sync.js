@@ -178,13 +178,13 @@ const SY = {
   },
   fail(m) { const t = SY_ERR[m]; if (t) toast(t, { bad: true }); },
   paint() {
-    const b = $('#sync-b'); if (!b) return; const s = SY.state(); b.hidden = s === 'off'; const [i, l] = SY_UI[s] || SY_UI.ok;
+    const b = $('#sync-b'); if (!b) return; const s = SY.state(); b.hidden = s === 'off' && (!GD.can() || DB.bad || DB.memory); const [i, l] = SY_UI[s] || SY_UI.ok;
     b.innerHTML = icon(i); b.className = 'ib sy-' + s; b.setAttribute('aria-label', l); b.title = l;
     const bar = $('#sync-bar'); if (bar) bar.hidden = s !== 'tap' || SY.old() > 0; if (SY.rec?.last && !SY.old()) $('#sync-old')?.remove();
     const p = $('.priv span'); if (p) p.textContent = SY.on() ? 'ข้อมูลอยู่ในเครื่องนี้และ Google Drive ของคุณ' : 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น';
   },
 };
-const SY_UI = { ok: ['cloud-check', 'ซิงก์แล้ว แตะเพื่อซิงก์อีกครั้ง'], busy: ['refresh-cw', 'กำลังซิงก์'], wait: ['cloud-upload', 'มีรายการรอซิงก์'], tap: ['cloud-upload', 'แตะเพื่อซิงก์กับ Google Drive'], net: ['cloud-off', 'ไม่มีอินเทอร์เน็ต จะซิงก์เมื่อกลับมาออนไลน์'], err: ['cloud-alert', 'ซิงก์ไม่สำเร็จ แตะเพื่อลองใหม่'] };
+const SY_UI = { off: ['cloud-off', 'เครื่องนี้ยังไม่ได้เปิดซิงก์ แตะเพื่อเปิด'], ok: ['cloud-check', 'ซิงก์แล้ว แตะเพื่อซิงก์อีกครั้ง'], busy: ['refresh-cw', 'กำลังซิงก์'], wait: ['cloud-upload', 'มีรายการรอซิงก์'], tap: ['cloud-upload', 'แตะเพื่อซิงก์กับ Google Drive'], net: ['wifi-off', 'ไม่มีอินเทอร์เน็ต จะซิงก์เมื่อกลับมาออนไลน์'], err: ['cloud-alert', 'ซิงก์ไม่สำเร็จ แตะเพื่อลองใหม่'] };
 const SY_ERR = {
   net: 'ติดต่อ Google ไม่ได้ รายการที่จดยังอยู่ในเครื่องครบ ลองใหม่เมื่อมีอินเทอร์เน็ต', login: 'Google ให้ยืนยันอีกครั้ง แตะปุ่มซิงก์เพื่อทำต่อ', busy: 'Google Drive ไม่ตอบรับตอนนี้ รายการที่จดยังอยู่ในเครื่องครบ ลองใหม่อีกครั้ง',
   full: 'พื้นที่ Google Drive เต็ม จึงยังส่งขึ้นไม่ได้ ข้อมูลในเครื่องยังอยู่ครบ', setup: 'เจ้าของเว็บยังไม่ได้เปิด Google Drive API ให้แอพนี้', newer: 'อีกเครื่องใช้แอพรุ่นใหม่กว่า อัปเดตแอพเครื่องนี้ก่อนแล้วซิงก์อีกครั้ง',
@@ -207,7 +207,7 @@ const syncCard = () => {
     : `<p>จดสลับกันบนมือถือและคอมได้ โดยเก็บข้อมูลไว้ใน Google Drive ของคุณเอง ไม่เปิดก็ใช้แอพได้ครบเหมือนเดิม</p>${can ? '' : `<p class="shr-n">${inClaude() ? 'นี่คือหน้าตัวอย่าง การซิงก์จะเปิดใช้ได้เมื่อนำแอพขึ้นเว็บและใส่รหัสจาก Google แล้ว' : 'เว็บนี้ยังไม่ได้ตั้งค่าการซิงก์ ใช้ไฟล์สำรองย้ายข้อมูลระหว่างเครื่องได้'}</p>`}<div class="btns"><button class="btn" data-act="syncOn"${can || inClaude() ? '' : ' disabled'}>${icon('cloud')}${can ? 'เปิดซิงก์' : 'ดูวิธีทำงาน'}</button></div>`, { sub: 'ทางเลือก ไม่บังคับ' });
 };
 Object.assign(A, {
-  syncNow: () => SY.tap(),
+  syncNow: () => SY.on() ? SY.tap() : A.syncOn(),
   syncOn: () => {
     const can = GD.can();
     if (can && S.meta.sample) return toast('ตอนนี้เป็นข้อมูลตัวอย่าง กด “เริ่มใช้งานจริง” ก่อนเปิดซิงก์', { bad: true });
