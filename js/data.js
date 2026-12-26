@@ -238,6 +238,27 @@ function health(p) {
   const loan = byLoanCat + repaid; return { inc, save: net, rate: inc ? net / inc : null, loan, dsr: inc ? loan / inc : null };
 }
 
+// ---------- สรุปต้นเดือน ----------
+// สรุปรอบเดือนที่แล้ว ทุกกระเป๋า นับรายการชุดเดียวกับหน้ารายงาน  null = รอบที่แล้วไม่มีรายการ
+// diff = เหลือเก็บต่างจากรอบก่อนหน้านั้นเท่าไร (null = รอบนั้นไม่มีรายการ)  up = หมวดหลักที่จ่ายเพิ่มขึ้นมากที่สุด { c, v } หรือ null
+function monthRecap() {
+  const p = period('month', -1), q = period('month', -2), list = txIn(p), old = txIn(q); if (!list.length) return null;
+  const { inc, save, rate } = health(p), was = old.length ? totals(old).net : null, had = new Map(byCat(old, 'expense').map(x => [x.c.id, x.v]));
+  const up = was == null ? null : byCat(list, 'expense').map(x => ({ c: x.c, v: x.v - (had.get(x.c.id) || 0) })).reduce((a, x) => x.v > (a?.v || 0) ? x : a, null);
+  return { p, inc, exp: totals(list).exp, save, rate, was, diff: was == null ? null : save - was, up };
+}
+
+// ---------- เตือนเมื่อไม่ได้จด ----------
+// รายการที่ผู้ใช้จดเอง ไม่ใช่รายการประจำ นำเข้า หรือตัวอย่าง  รายการที่จดเองแล้วเลือก “ทำซ้ำอัตโนมัติ” มี recurId ด้วย แต่ id ไม่ขึ้นต้นด้วย r- (ดู recTx) จึงยังนับ
+const byHand = t => !t.impId && !(S.meta.sample && !isMine(t.id)) && (!t.recurId || (!t.id.startsWith('r-') && !!get('recurs', t.recurId)?.auto));
+// วันล่าสุดที่จดเอง ดูจากเวลาที่จด ไม่ใช่วันที่ของรายการ เพราะอาจจดย้อนหลัง  null = ยังไม่เคยจดเอง
+const lastEntry = () => cached('lastEntry', () => S.txns.filter(byHand).reduce((a, t) => { const d = t.created ? iso(new Date(t.created)) : t.date; return !a || d > a ? d : a; }, null));
+// วันล่าสุดที่จดหรือกด “ไม่ได้ใช้เงิน” ในเครื่องนี้
+const lastCheck = () => { const a = lastEntry(), b = store.get('noSpend'); return a && isISO(b) && b > a ? b : a; };
+const gapDays = () => { const d = lastCheck(); return d && Math.max(0, diffDays(d, today())); };
+// วันที่ขาดไป ไม่รวมวันนี้ เก่าไปใหม่ ถ้าเกิน max วันเอาวันล่าสุด
+const gapList = (max = 7) => { const n = Math.min(max, (gapDays() || 0) - 1); return Array.from({ length: Math.max(0, n) }, (_, i) => addDays(today(), i - n)); };
+
 // ---------- ค่าเฉลี่ยย้อนหลัง ----------
 // n เดือนเต็มก่อนรอบ off (ไม่รวมรอบนั้นเองเพราะอาจยังไม่จบ) ข้ามเดือนก่อนเริ่มจดและเดือนแรกที่จดไม่เต็ม
 function avgBack(n, wid = 'all', off = 0) {
