@@ -19,13 +19,14 @@ const newer = (a, b, s, ua, ub) => {
   if (s === 'wallets' && !a.init !== !b.init) return !!a.init;
   // แก้ครั้งเดียวกันแต่ฝั่งหนึ่งไม่มีคำอธิบายหมวด = ผ่านเครื่องรุ่นก่อน 2.14.0 ซึ่งไม่รู้จักช่องนี้ ให้ฝั่งที่มีคำอธิบายชนะ (หมวดตั้งต้นที่ไม่เคยแก้ไม่เข้าข้อนี้ ฝั่งเดิมที่ไม่มีคำอธิบายจึงชนะ)
   if (s === 'cats' && mtOf(a) && !a.desc !== !b.desc) return !!a.desc;
+  if (s === 'wallets' && mtOf(a) && (a.cut === undefined) !== (b.cut === undefined)) return b.cut === undefined; // เช่นเดียวกัน กับวันตัดรอบของบัตร (รุ่น 2.18.0)
   const x = canon(a), y = canon(b); return x > y;
 };
 // ช่องที่เพิ่มในรุ่นหลัง เครื่องรุ่นเก่าไม่รู้จักและตัดทิ้ง ช่องไหนที่เพิ่มในรุ่นต่อไปให้ใส่ไว้ที่นี่ { store: [ช่อง] }
 // ไม่มีคีย์ = เครื่องนั้นไม่รู้ข้อมูลนี้ จึงเติมจากอีกฝั่ง  ค่า '' = ผู้ใช้ลบเอง ให้ใช้ตามนั้น
-const LATE_FIELDS = { cats: ['desc'] }; // desc: รุ่น 2.14.0
+const LATE_FIELDS = { cats: ['desc'], wallets: ['cut', 'due'] }; // desc: รุ่น 2.14.0  cut, due: รุ่น 2.18.0 (เลข 0 = ผู้ใช้เลือก “ไม่ระบุ” ต้องส่งต่อด้วย ค่าเก่าจากเครื่องที่สามจะได้ไม่กลับมา)
 // คืนระเบียนที่ชนะ เติมช่องที่มันไม่รู้จัก เวลาแก้คงเดิม  ถ้าไม่มีอะไรต้องเติมคืนตัวเดิม (หมวดตั้งต้นที่ไม่เคยแก้ทั้งสองฝั่งไม่เติม ดู newer)
-const fillLate = (win, lose, s) => { const l = (LATE_FIELDS[s] || []).filter(k => mtOf(win) && win[k] === undefined && lose[k]); return l.length ? { ...win, ...Object.fromEntries(l.map(k => [k, lose[k]])) } : win; };
+const fillLate = (win, lose, s) => { const l = (LATE_FIELDS[s] || []).filter(k => mtOf(win) && win[k] === undefined && (lose[k] || lose[k] === 0)); return l.length ? { ...win, ...Object.fromEntries(l.map(k => [k, lose[k]])) } : win; };
 // เงินที่กันไว้ในเป้าหมาย: รวมทุกครั้งที่กันจากทุกเครื่อง
 const logKeys = log => { const n = {}; return log.map(l => { if (l.id) return l; const k = `${l.date}_${l.amt}`; n[k] = (n[k] || 0) + 1; return { ...l, id: `${k}_${n[k]}`.replace('-', 'm') }; }); };
 const mergeLog = (a, b) => { const m = new Map(); for (const l of [...logKeys(a), ...logKeys(b)]) if (!m.has(l.id)) m.set(l.id, l); return [...m.values()].sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1); };

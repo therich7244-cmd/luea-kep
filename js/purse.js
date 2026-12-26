@@ -45,16 +45,34 @@ A.setupWallets = setupWallets;
 // ---------- จ่ายบิลบัตร ----------
 const cards = () => wallets().filter(w => w.kind === 'credit'), owed = id => Math.max(0, -(balances().get(id) || 0));
 const payFrom = () => { const l = get('wallets', lastWallet()); return (l && l.kind !== 'credit' && l.kind !== 'cash' ? l : kindWallet('bank')) || wallets().find(w => w.kind !== 'credit') || null; };
+// รอบบิลของบัตร ณ วันที่ at  null = ยังไม่ได้ตั้งวันครบทั้งสองช่อง ไม่ใช่บัตร หรืออยู่ในกรุ
+// วันที่เกินจำนวนวันของเดือนใช้วันสุดท้ายของเดือน  รายการวันเดียวกับวันตัดรอบอยู่ในบิลนั้น
+const domIn = (first, day) => { const last = addDays(addMonths(first, 1), -1), d = addDays(first, day - 1); return d < last ? d : last; };
+function cardCycle(w, at = today()) {
+  if (w?.kind !== 'credit' || w.off || !w.cut || !w.due) return null;
+  let m = at.slice(0, 8) + '01'; if (domIn(m, w.cut) > at) m = addMonths(m, -1);
+  const lastCut = domIn(m, w.cut), d0 = domIn(m, w.due), due = d0 > lastCut ? d0 : domIn(addMonths(m, 1), w.due), debt = day => Math.max(0, -(balances(day).get(w.id) || 0));
+  const stmt = debt(lastCut), paid = sum(S.txns, t => t.type === 'transfer' && t.wid2 === w.id && t.date > lastCut && t.date <= at ? t.amt : 0), left = Math.max(0, stmt - paid);
+  return { lastCut, due, stmt, paid, left, current: Math.max(0, debt(at) - left), state: !left ? 'paid' : at > due ? 'late' : 'open' };
+}
+// บิลบัตรที่ต้องเตือน: ยังค้าง และครบกำหนดใน days วันหรือเลยแล้ว  ข้ามใบที่มีรายการประจำโอนเข้าบัตรก่อนครบกำหนดของรอบนี้ เพราะแถวนั้นเตือนอยู่แล้ว
+const cardDue = (days = 14) => cards().map(w => ({ w, c: cardCycle(w) })).filter(({ w, c }) => c?.left && c.due <= addDays(today(), days) && !S.recurs.some(r => { const d = r.type === 'transfer' && r.wid2 === w.id && nextOf(r); return d && d > c.lastCut && d <= c.due; })).map(x => ({ ...x, d: x.c.due }));
+// บรรทัดใต้บัตรในหน้ากระเป๋าเงิน
+const cycLine = w => {
+  const c = cardCycle(w); if (!c) return `<button class="cyc-set" data-act="wallet" data-id="${esc(w.id)}">ตั้งวันตัดรอบ</button>`;
+  return `<p class="cyc${c.state === 'late' ? ' late' : ''}">${c.state === 'paid' ? (c.stmt ? 'บิลรอบนี้จ่ายครบแล้ว' : 'บิลรอบนี้ไม่มียอดค้าง') : c.state === 'late' ? `เลยกำหนด ${diffDays(c.due, today())} วัน · ค้าง ${money(c.left)}` : `ครบกำหนด ${fDate(c.due)} · ค้างตามบิล ${money(c.left)}`}</p>`;
+};
 A.payCard = el => {
-  const c = get('wallets', el.dataset.id), src = wallets().filter(w => w.kind !== 'credit'), due = owed(c.id); if (!src.length) return toast('เพิ่มกระเป๋าเงินสดหรือธนาคารก่อน เพื่อใช้จ่ายบิล', { bad: true });
+  const c = get('wallets', el.dataset.id), src = wallets().filter(w => w.kind !== 'credit'), due = owed(c.id), left = cardCycle(c)?.left || 0; if (!src.length) return toast('เพิ่มกระเป๋าเงินสดหรือธนาคารก่อน เพื่อใช้จ่ายบิล', { bad: true });
   return formSheet({
-    title: `จ่ายบิล ${c.name}`, body: amtField('amt', due, 'จ่ายเท่าไร') + (due ? `<p class="hint">ยอดค้างในแอพ ${money(due, { raw: true })} จ่ายบางส่วนก็ได้</p>` : '<p class="hint">ในแอพไม่มียอดค้างของบัตรนี้ ใส่ยอดตามบิลได้</p>') + field('จ่ายจาก', `<select name="wid">${opts(src.map(w => [w.id, w.name]), payFrom()?.id)}</select>`) + field('วันที่', dateInput({ name: 'date', value: today(), label: 'วันที่' })) + `<p class="hint">${icon('circle-check')}บันทึกเป็นการโอนเข้าบัตร ไม่นับเป็นรายจ่ายอีก เพราะนับไปแล้วตอนรูด</p>`,
+    title: `จ่ายบิล ${c.name}`, body: amtField('amt', left || due, 'จ่ายเท่าไร') + (left ? `<p class="hint">ค้างตามบิล ${money(left, { raw: true })} · ยอดค้างทั้งหมดในแอพ ${money(due, { raw: true })} จ่ายบางส่วนก็ได้</p>` : due ? `<p class="hint">ยอดค้างในแอพ ${money(due, { raw: true })} จ่ายบางส่วนก็ได้</p>` : '<p class="hint">ในแอพไม่มียอดค้างของบัตรนี้ ใส่ยอดตามบิลได้</p>') + field('จ่ายจาก', `<select name="wid">${opts(src.map(w => [w.id, w.name]), payFrom()?.id)}</select>`) + field('วันที่', dateInput({ name: 'date', value: today(), label: 'วันที่' })) + `<p class="hint">${icon('circle-check')}บันทึกเป็นการโอนเข้าบัตร ไม่นับเป็นรายจ่ายอีก เพราะนับไปแล้วตอนรูด</p>`,
     onSave: d => { const amt = parseAmount(val(d, 'amt')), date = val(d, 'date'); if (!amt || amt < 0) return bad(d, 'amt', 'ใส่จำนวนเงินก่อน'); if (!isISO(date)) return bad(d, 'date', 'ใส่วันที่ก่อน'); return commit([up('txns', billTx({ amt, date, wid: val(d, 'wid'), wid2: c.id, note: `จ่ายบิล ${c.name}` }))], `จ่ายบิล ${c.name} แล้ว ${money(amt, { raw: true })}`); },
   });
 };
 const billTx = o => ({ id: uid(), type: 'transfer', cid: null, noReport: false, fileId: null, created: Date.now(), updated: Date.now(), ...o });
 const payBtn = w => `<button class="btn sm${owed(w.id) ? ' pri' : ''}" data-act="payCard" data-id="${esc(w.id)}">${icon('credit-card')}จ่ายบิลบัตร</button>`;
-const cardBar = () => { const w = get('wallets', ui.wallet); return w?.kind === 'credit' ? `<div class="card flat cbar"><span class="grow">${owed(w.id) ? `ยอดค้างที่ต้องจ่าย <b>${money(owed(w.id))}</b>` : 'ไม่มียอดค้าง'}</span>${payBtn(w)}</div>` : ''; };
+const cycBar = c => `<span class="grow">${c.left ? `ยอดตามบิลที่ยังค้าง <b>${money(c.left)}</b>` : c.stmt ? 'บิลรอบนี้จ่ายครบแล้ว' : 'บิลรอบนี้ไม่มียอดค้าง'} <small>(ตัดรอบ ${fDate(c.lastCut)})</small><small class="ln${c.state === 'late' ? ' late' : ''}">ครบกำหนด ${fDate(c.due)}${c.left ? ` · ${inDays(c.due)}` : ''}</small><small class="ln">รอบนี้ที่ยังไม่ตัด ${money(c.current)}</small></span>`;
+const cardBar = () => { const w = get('wallets', ui.wallet), c = cardCycle(w); return w?.kind === 'credit' ? `<div class="card flat cbar">${c ? cycBar(c) : `<span class="grow">${owed(w.id) ? `ยอดค้างที่ต้องจ่าย <b>${money(owed(w.id))}</b>` : 'ไม่มียอดค้าง'}</span>`}${payBtn(w)}</div>` : ''; };
 
 // ---------- กันการนับบิลบัตรซ้ำ ----------
 // จับเฉพาะข้อความที่เป็นการจ่ายบิลบัตรล้วนๆ เช่น “จ่ายบัตร KTC เดือน ธ.ค.” ไม่จับ “บัตรคอนเสิร์ต” หรือ “ค่าธรรมเนียมบัตรเครดิต”

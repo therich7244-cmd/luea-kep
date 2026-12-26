@@ -200,8 +200,9 @@ function cleanData(d) {
   if (!d || typeof d !== 'object') throw Error('format');
   const str = (v, n = 200) => typeof v === 'string' ? v.slice(0, n) : '', int = v => Number.isSafeInteger(v) ? v : 0, pos = v => Math.abs(int(v)), id = v => typeof v === 'string' && /^[\w-]{1,80}$/.test(v) ? v : null;
   const one = (v, o, f) => o.includes(v) ? v : f, date = v => isISO(v) ? v : null, ic = v => Object.hasOwn(ICONS, v) ? v : 'tag', col = v => clamp(int(v), 0, COLORS.length - 1), ids = v => (Array.isArray(v) ? v : []).map(id).filter(Boolean);
+  const dom = (x, k) => Number.isFinite(x[k]) ? { [k]: clamp(Math.trunc(x[k]), 0, 31) } : {}; // วันของเดือน ไม่มีคีย์ = มาจากรุ่นที่ไม่รู้จักช่องนี้ ห้ามเติม 0 ให้
   const F = {
-    wallets: x => ({ name: str(x.name) || 'กระเป๋า', kind: one(x.kind, Object.keys(KINDS), 'cash'), icon: ic(x.icon), color: col(x.color), init: int(x.init), inTotal: x.inTotal !== false, order: int(x.order), off: !!x.off }),
+    wallets: x => ({ name: str(x.name) || 'กระเป๋า', kind: one(x.kind, Object.keys(KINDS), 'cash'), icon: ic(x.icon), color: col(x.color), init: int(x.init), inTotal: x.inTotal !== false, order: int(x.order), off: !!x.off, ...dom(x, 'cut'), ...dom(x, 'due') }),
     cats: x => ({ name: str(x.name) || 'หมวด', type: one(x.type, ['expense', 'income'], 'expense'), icon: ic(x.icon), color: col(x.color), kw: str(x.kw, 1000), ...(typeof x.desc === 'string' ? { desc: str(x.desc, DESCMAX) } : {}), parent: id(x.parent), order: int(x.order), off: !!x.off }),
     txns: x => date(x.date) && ({ type: one(x.type, Object.keys(TYPES), 'expense'), amt: pos(x.amt), date: x.date, wid: id(x.wid), wid2: id(x.wid2), cid: id(x.cid), note: str(x.note, 500), noReport: !!x.noReport, debtId: id(x.debtId), recurId: id(x.recurId), fileId: id(x.fileId), impId: id(x.impId), grp: id(x.grp), fx: cleanFx(x.fx), created: int(x.created), updated: int(x.updated) }),
     budgets: x => ({ name: str(x.name), cids: ids(x.cids), amt: pos(x.amt), kind: one(x.kind, ['week', 'month', 'year'], 'month'), roll: !!x.roll, created: date(x.created) || today() }),

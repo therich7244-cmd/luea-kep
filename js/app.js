@@ -9,6 +9,9 @@ const hostTheme = document.documentElement.getAttribute('data-theme');
 function applyTheme() { const t = S.meta.theme, e = document.documentElement; if (t !== 'auto') e.setAttribute('data-theme', t); else if (applyTheme.on) hostTheme ? e.setAttribute('data-theme', hostTheme) : e.removeAttribute('data-theme'); applyTheme.on = t !== 'auto'; }
 function render(top = false) {
   if (ui.drag) { ui.drag.dirty = true; return; } // กำลังลากหมวดอยู่ วาดใหม่เมื่อปล่อย
+  try { drawPage(top); } catch (e) { Guard.page(e); } // วาดไม่ได้ แสดงการ์ดแทนหน้าว่าง (js/guard.js)
+}
+function drawPage(top) {
   const r = V[ui.route] ? ui.route : 'overview', v = V[r](), y = scrollY, fid = document.activeElement?.closest('#view, #hero') && document.activeElement.id; applyTheme();
   if (ui.wallet !== 'all' && !get('wallets', ui.wallet)) ui.wallet = 'all';
   $('#hero').innerHTML = v.hero || ''; $('#view').innerHTML = v.html + pageFoot(); $('#view').className = 'v-' + r; document.body.classList.toggle('has-hero', !!v.hero); tip.hide();
