@@ -238,6 +238,16 @@ function health(p) {
   const loan = byLoanCat + repaid; return { inc, save: net, rate: inc ? net / inc : null, loan, dsr: inc ? loan / inc : null };
 }
 
+// ---------- สรุปต้นเดือน ----------
+// สรุปรอบเดือนที่แล้ว ทุกกระเป๋า นับรายการชุดเดียวกับหน้ารายงาน  null = รอบที่แล้วไม่มีรายการ
+// diff = เหลือเก็บต่างจากรอบก่อนหน้านั้นเท่าไร (null = รอบนั้นไม่มีรายการ)  up = หมวดหลักที่จ่ายเพิ่มขึ้นมากที่สุด { c, v } หรือ null
+function monthRecap() {
+  const p = period('month', -1), q = period('month', -2), list = txIn(p), old = txIn(q); if (!list.length) return null;
+  const { inc, save, rate } = health(p), was = old.length ? totals(old).net : null, had = new Map(byCat(old, 'expense').map(x => [x.c.id, x.v]));
+  const up = was == null ? null : byCat(list, 'expense').map(x => ({ c: x.c, v: x.v - (had.get(x.c.id) || 0) })).reduce((a, x) => x.v > (a?.v || 0) ? x : a, null);
+  return { p, inc, exp: totals(list).exp, save, rate, was, diff: was == null ? null : save - was, up };
+}
+
 // ---------- ค่าเฉลี่ยย้อนหลัง ----------
 // n เดือนเต็มก่อนรอบ off (ไม่รวมรอบนั้นเองเพราะอาจยังไม่จบ) ข้ามเดือนก่อนเริ่มจดและเดือนแรกที่จดไม่เต็ม
 function avgBack(n, wid = 'all', off = 0) {

@@ -489,6 +489,42 @@ test('สุขภาพการเงิน: ตัวเลขกับคำ
   same([.2, .1999, .1, .0999, 0, -.0001].map(r => app('saveLevel', r)[0]), ['ดี', 'พอใช้', 'พอใช้', 'ควรระวัง', 'ควรระวัง', 'ใช้เกินรายรับ']); same([.4, .4001].map(r => app('loanLevel', r)[0]), ['อยู่ในเกณฑ์ทั่วไป', 'สูงกว่าเกณฑ์ทั่วไป']);
 });
 
+// ---------- สรุปต้นเดือน ----------
+// ให้วันนี้เป็นวันอื่นชั่วคราว
+const onDay = (d, f) => { const [y, m, n] = d.split('-').map(Number); run(`globalThis.Day0 = Date; Date = class extends Day0 { constructor(...a) { a.length ? super(...a) : super(${y}, ${m - 1}, ${n}, 12); } static now() { return new Day0(${y}, ${m - 1}, ${n}, 12).getTime(); } }; memo.clear();`); try { return f(); } finally { run('Date = Day0; memo.clear();'); } };
+const fill = (n, x = {}) => Array.from({ length: n }, (_, i) => tx('z' + i, 'transfer', 1, '2025-01-01', { wid2: 'b', ...x })); // ให้ครบ 10 รายการโดยไม่เปลี่ยนรายงาน
+const two = [tx('1', 'income', 3000000, '2026-02-01'), tx('2', 'expense', 1500000, '2026-02-03', { cid: 'food' }), tx('3', 'expense', 580000, '2026-02-10', { cid: 'cafe' }), tx('4', 'expense', 500000, '2026-02-28', { cid: 'home' }), tx('5', 'income', 3000000, '2026-01-02'), tx('6', 'expense', 1970000, '2026-01-05', { cid: 'food' }), tx('7', 'expense', 700000, '2026-01-31', { cid: 'home' })];
+const recap = () => { const r = app('monthRecap'); return r && { ...r, p: [r.p.from, r.p.to], up: r.up && [r.up.c.id, r.up.v] }; };
+const real = (txns, meta = {}, x = {}) => { run('DB.memory = false'); load({ wallets: [wallet('a'), wallet('b')], cats: get('defaultCats()'), txns, meta, ...x }); };
+test('สรุปต้นเดือน: รับ จ่าย เหลือ อัตราออม เทียบรอบก่อน และหมวดที่เพิ่มมากสุดรวมหมวดย่อย', () => {
+  real([...two, tx('8', 'expense', 99900, '2026-02-05', { noReport: true }), tx('9', 'transfer', 70000, '2026-02-05', { wid2: 'b' }), tx('10', 'expense', 100, '2026-03-02')]);
+  same(recap(), { p: ['2026-02-01', '2026-02-28'], inc: 3000000, exp: 2580000, save: 420000, rate: .14, was: 330000, diff: 90000, up: ['food', 110000] });
+  const r = app('monthRecap'), t = get("totals(txIn(period('month', -1)))"); same([r.inc, r.exp, r.save], [t.inc, t.exp, t.net], 'ตรงกับหน้ารายงาน');
+});
+test('สรุปต้นเดือน: รอบก่อนไม่มีรายการไม่เทียบ ไม่มีหมวดเพิ่มไม่บอก และรอบที่แล้วว่างได้ null', () => {
+  real(two.slice(0, 4)); same([recap().save, recap().was, recap().diff, recap().up], [420000, null, null, null]);
+  real([tx('1', 'expense', 100, '2026-02-01', { cid: 'food' }), tx('2', 'expense', 200, '2026-01-01', { cid: 'food' })]); same([recap().diff, recap().up, recap().rate], [100, null, null]);
+  real([tx('1', 'expense', 100, '2026-01-01'), tx('2', 'expense', 100, TODAY), tx('3', 'transfer', 100, '2026-02-02', { wid2: 'b' })]); same(recap(), null);
+});
+test('สรุปต้นเดือน: รอบเดือนเริ่มวันที่ 25', () => {
+  real([tx('1', 'income', 1000, '2026-01-25'), tx('2', 'expense', 300, '2026-02-24'), tx('3', 'expense', 50, '2026-02-25'), tx('4', 'expense', 70, '2026-01-24')], { monthStart: 25 });
+  const r = recap(); same([r.p, r.inc, r.exp, r.save, r.was], [['2026-01-25', '2026-02-24'], 1000, 300, 700, -70]);
+});
+test('สรุปต้นเดือน: แถบขึ้นเฉพาะ 7 วันแรกของรอบ และไม่ขึ้นหลังกดปิด', () => {
+  const on = (d, l = [...two, ...fill(3)], meta) => onDay(d, () => { real(l, meta); return !!get('recapReady()'); });
+  same(['2026-02-28', '2026-03-01', '2026-03-07', '2026-03-08'].map(d => on(d)), [false, true, true, false]);
+  same([on('2026-03-01', [...two, ...fill(2)]), on('2026-03-01', undefined, { sample: true }), on('2026-02-25', undefined, { monthStart: 25 }), on('2026-03-04', undefined, { monthStart: 25 })], [false, false, true, false], 'ไม่ถึง 10 รายการ ตัวอย่าง และรอบวันที่ 25');
+  try { same(onDay('2026-03-01', () => { real([...two, ...fill(3)]); run('DB.memory = true'); return get('recapReady()'); }), null, 'โหมดชั่วคราว'); } finally { run('DB.memory = false'); }
+  try { run("store.set('recapOff', '2026-02-01')"); same([on('2026-03-01'), on('2026-04-01', [...two, ...fill(3), tx('m', 'income', 1, '2026-03-01')])], [false, true], 'ปิดของรอบนี้ รอบหน้ายังขึ้น'); } finally { run("store.set('recapOff', null)"); }
+});
+test('สรุปต้นเดือน: ข้อความตามเงินเหลือ ใช้เกิน และซ่อนยอดเงิน', () => {
+  const t = (l, meta) => { real(l, meta); return get('recapText(monthRecap())'); };
+  same(t(two), ['เดือนที่แล้วเหลือเก็บ ฿4,200 (14% ของรายรับ)', 'มากกว่ารอบก่อน ฿900 · อาหารและเครื่องดื่มเพิ่มขึ้น ฿1,100']);
+  same(t(two, { hide: true }), ['เดือนที่แล้วเหลือเก็บ •••• (14% ของรายรับ)', 'มากกว่ารอบก่อน •••• · อาหารและเครื่องดื่มเพิ่มขึ้น ••••']);
+  const e = (id, v, d) => tx(id, 'expense', v, d); same(t([e('1', 130000, '2026-02-01')]), ['เดือนที่แล้วใช้เกินรายรับ ฿1,300', '']);
+  same([t([e('1', 500, '2026-02-01'), e('2', 200, '2026-01-01')])[1], t([e('1', 200, '2026-02-01'), e('2', 500, '2026-01-01')])[1], t([e('1', 200, '2026-02-01'), tx('2', 'income', 500, '2026-01-01')])[1]].map(s => s.split(' · ')[0]), ['เกินมากกว่ารอบก่อน ฿3', 'เกินน้อยกว่ารอบก่อน ฿3', 'รอบก่อนเหลือเก็บ ฿5']);
+});
+
 // ---------- มีอะไรใหม่ ----------
 test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
   for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }

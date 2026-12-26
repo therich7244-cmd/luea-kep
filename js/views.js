@@ -75,7 +75,7 @@ V.overview = () => {
       <div class="io"><button data-act="goList" data-type="income"><span>${icon('arrow-down')}รับ</span><b>${AN.n('inc', t.inc)}</b></button><button data-act="goList" data-type="expense"><span>${icon('arrow-up')}จ่าย</span><b>${AN.n('exp', t.exp)}</b></button></div></div>
       <figure>${jar(pct)}<figcaption>${pct == null ? `<b>ยังไม่มีรายรับ</b><span>ใน${S.meta.monthStart > 1 ? 'รอบ' : 'เดือน'}นี้</span>` : pct < 0 ? `<b>ใช้เกินรายรับ</b><span>${moneyR(-t.net)}</span>` : `<b>${AN.n('left', Math.round(pct * 100), 'left')}</b><span>ของรายรับ${S.meta.monthStart > 1 ? 'รอบ' : 'เดือน'}นี้</span>`}</figcaption></figure></div>
       <form class="quick" id="quick"><label class="cx"><span class="sr">จดเร็ว</span>${icon('zap')}<input id="quick-in" autocomplete="off" enterkeyhint="done" placeholder="จดเร็ว เช่น กาแฟ 65 เงินสด">${clearBtn(1)}</label>${micBtn('quick-mic')}<button type="button" class="ib q-help" data-act="quickHelp" aria-label="ดูว่าพิมพ์อะไรได้บ้าง">${icon('circle-help')}</button><button class="ib" aria-label="บันทึก">${icon('check')}</button></form><div id="quick-p" class="quick-p" aria-live="polite"></div>${repeatBar()}</div>`,
-    html: `${sampleBar()}${syncBar()}${demoInvite()}${tripBar()}${saveBar()}${yearBar()}
+    html: `${sampleBar()}${syncBar()}${demoInvite()}${tripBar()}${saveBar()}${topBar()}
     <div class="wal-s">${wallets().map(x => `<button data-act="setWal" data-id="${esc(x.id)}" aria-pressed="${w === x.id}">${bubble(x)}<span>${esc(x.name)}<b>${AN.n('w-' + x.id, bal.get(x.id))}</b></span></button>`).join('')}<a href="#wallets" class="add-w">${icon('settings')}<span>จัดการ</span></a></div>${cardBar()}
     <div class="grid">
       ${mainCard()}
