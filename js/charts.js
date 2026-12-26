@@ -2,6 +2,13 @@
 'use strict';
 const chartRO = new ResizeObserver(es => { for (const e of es) { const w = Math.round(e.contentRect.width); if (w && e.target._w !== w) { e.target._w = w; e.target._draw(w); } } });
 function mountChart(el, draw) { if (!el) return; el._draw = w => draw(el, w); chartRO.observe(el); }
+// ขนาดตัวอักษรในกราฟเทียบกับปกติ (1 ถึง 1.3 ตรงกับ --ut ใน styles.css)  ผู้ใช้เปลี่ยนขนาดตัวอักษรระหว่างเปิดแอพอยู่ ก็วาดกราฟใหม่ (กล่อง .em1 กว้างเท่าตัวอักษร)
+let TK = 1;
+function watchText() {
+  const p = Object.assign(document.createElement('i'), { className: 'em1' }), read = () => { TK = clamp((parseFloat(getComputedStyle(document.body).fontSize) || 16) / 16, 1, 1.3); document.documentElement.classList.toggle('bigt', TK >= 1.25); };
+  document.body.append(p); read(); let last = p.offsetWidth;
+  new ResizeObserver(() => { if (p.offsetWidth === last) return; last = p.offsetWidth; read(); $$('*').forEach(e => e._w && e._draw(e._w)); dispatchEvent(new Event('resize')); }).observe(p);
+}
 // กล่องข้อมูลของทุกกราฟ กฎ: เลื่อนตามเมาส์แนวนอน แต่อยู่เหนือพื้นที่กราฟเสมอ (ถ้าด้านบนไม่พอ ย้ายไปใต้แกน) จึงไม่บังเส้นหรือแท่ง
 // กราฟใหม่ให้ใช้ hoverAxis() หรือ tip.show(html, x, ขอบบนพื้นที่กราฟ, ขอบล่างของกราฟ, ความกว้างกราฟ) ห้ามวางตามตำแหน่ง y ของเมาส์
 const tip = {
@@ -19,8 +26,8 @@ const tipBox = (title, rows) => `<strong>${esc(title)}</strong><div class="tip-r
 const tipRow = (c, label, v, dash) => `<div class="tip-r"><i ${dash ? `class="dash" style="border-color:${c}"` : `style="background:${c}"`}></i><span>${esc(label)}</span><b>${v}</b></div>`;
 const niceMax = v => { if (v <= 0) return 100; const p = 10 ** Math.floor(Math.log10(v)), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 4 ? 4 : n <= 5 ? 5 : n <= 8 ? 8 : 10) * p; };
 // ป้ายบนแกนนอนที่เลื่อนตามจุดที่ชี้
-const axisPill = () => '<g class="pill"><rect rx="7" height="22"/><text text-anchor="middle"></text></g>';
-const movePill = (g, x, h, w, l) => { const t = $('text', g), b = $('rect', g); t.textContent = l; const bw = t.getComputedTextLength() + 16, cx = clamp(x, bw / 2, w - bw / 2); t.setAttribute('x', cx); t.setAttribute('y', h - 6); b.setAttribute('x', cx - bw / 2); b.setAttribute('y', h - 21.5); b.setAttribute('width', bw); };
+const axisPill = () => `<g class="pill"><rect rx="7" height="${22 * TK}"/><text text-anchor="middle"></text></g>`;
+const movePill = (g, x, h, w, l) => { const t = $('text', g), b = $('rect', g); t.textContent = l; const bw = t.getComputedTextLength() + 16, cx = clamp(x, bw / 2, w - bw / 2); t.setAttribute('x', cx); t.setAttribute('y', h - 6); b.setAttribute('x', cx - bw / 2); b.setAttribute('y', h - 21.5 * TK); b.setAttribute('width', bw); };
 // ผูกการชี้/แตะ/ลูกศรซ้ายขวา กับจุดข้อมูล n จุด
 function hoverAxis(el, n, xAt, tipAt, focus, plotTop = 14) {
   const svg = el.firstElementChild; let cur = -1;
@@ -32,12 +39,12 @@ function hoverAxis(el, n, xAt, tipAt, focus, plotTop = 14) {
   svg.onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); go((cur < 0 ? n - 1 : cur) + (e.key === 'ArrowRight' ? 1 : -1)); } };
 }
 const gridY = (max, min, y, x0, x1) => { const step = niceMax(Math.max(max, -min) / 4) || 1, out = []; for (let v = Math.ceil(min / step) * step; v <= max + 1; v += step) out.push(`<line class="${v === 0 ? 'base' : 'grid'}" x1="${x0}" x2="${x1}" y1="${y(v)}" y2="${y(v)}"/><text x="${x0 - 8}" y="${y(v) + 4}" text-anchor="end">${compact(v)}</text>`); return out.join(''); };
-const ticksX = (labels, x, y, w) => { const every = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor(w / (12 + 8 * Math.max(...labels.map(l => l.length))))))); return labels.map((l, i) => (labels.length - 1 - i) % every ? '' : `<text x="${x(i)}" y="${y}" text-anchor="${i === labels.length - 1 && l.length > 5 ? 'end' : 'middle'}">${esc(l)}</text>`).join(''); };
+const ticksX = (labels, x, y, w) => { const every = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor(w / (12 + 8 * TK * Math.max(...labels.map(l => l.length))))))); return labels.map((l, i) => (labels.length - 1 - i) % every ? '' : `<text x="${x(i)}" y="${y}" text-anchor="${i === labels.length - 1 && l.length > 5 ? 'end' : 'middle'}">${esc(l)}</text>`).join(''); };
 const svgOf = (w, h, label, body) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" tabindex="0" aria-label="${esc(label)}">${body}</svg>`;
 
 // เส้น: series [{name, color, data:[number|null], area, dash}]
 function lineChart(el, w, { labels, tips, series, h = 220, label, ref }) {
-  const L = 46, R = 14, T = 16, B = 26, vals = series.flatMap(s => s.data.filter(v => v != null)).concat(ref ? [ref.v] : []);
+  const L = 46 * TK, R = 14, T = 16, B = 26 * TK, vals = series.flatMap(s => s.data.filter(v => v != null)).concat(ref ? [ref.v] : []);
   const step = niceMax(Math.max(...vals, 1) / 4), max = Math.max(step, Math.ceil(Math.max(...vals, 1) / step) * step), mn = Math.min(...vals, 0), min = mn < 0 ? Math.floor(mn / step) * step : 0, n = labels.length;
   const x = i => L + (w - L - R) * (n < 2 ? .5 : i / (n - 1)), y = v => T + (h - T - B) * (1 - (v - min) / (max - min));
   const path = d => { let s = '', on = false; d.forEach((v, i) => { if (v == null) { on = false; return; } s += `${on ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; on = true; }); return s; };
@@ -53,7 +60,7 @@ function lineChart(el, w, { labels, tips, series, h = 220, label, ref }) {
 }
 // แท่งคู่
 function columnChart(el, w, { labels, tips, series, h = 220, label, onPick, ref }) {
-  const L = 46, R = 6, T = 14, B = 26, n = labels.length, mx = Math.max(1, ref?.v || 0, ...series.flatMap(s => s.data)), step = niceMax(mx / 4), max = Math.ceil(mx / step) * step;
+  const L = 46 * TK, R = 6, T = 14, B = 26 * TK, n = labels.length, mx = Math.max(1, ref?.v || 0, ...series.flatMap(s => s.data)), step = niceMax(mx / 4), max = Math.ceil(mx / step) * step;
   const band = (w - L - R) / n, bw = clamp((band * .66 - 2) / series.length, 1.5, 22), y = v => T + (h - T - B) * (1 - v / max), mid = i => L + band * (i + .5), full = bw * series.length + 2 * (series.length - 1);
   const bar = (x, v, c) => { if (!v) return ''; const top = y(v), H = y(0) - top, r = Math.min(4, bw / 2, H); return `<path class="col" data-h="${H.toFixed(1)}" fill="${c}" d="M${x} ${y(0)}V${top + r}Q${x} ${top} ${x + r} ${top}H${x + bw - r}Q${x + bw} ${top} ${x + bw} ${top + r}V${y(0)}Z"/>`; };
   el.innerHTML = svgOf(w, h, label, `<rect class="hovband" hidden y="${T}" height="${h - T - B}" width="${band}" rx="6"/>` + gridY(max, 0, y, L, w - R) + ticksX(labels, mid, h - 6, w) + labels.map((_, i) => series.map((s, k) => bar(mid(i) - full / 2 + k * (bw + 2), s.data[i], s.color)).join('')).join('') + `<g class="hov" hidden>${axisPill()}</g>` + (ref ? `<path class="refh" d="M${L} ${y(ref.v)}H${w - R}"/><line class="ref" x1="${L}" x2="${w - R}" y1="${y(ref.v)}" y2="${y(ref.v)}"/>` : ''));
@@ -64,7 +71,7 @@ function columnChart(el, w, { labels, tips, series, h = 220, label, onPick, ref 
 }
 // โดนัท: parts [{name, v, color, id}]
 function donut(el, w, { parts, center, label, onPick }) {
-  const z = Math.min(w, 230), R = z / 2 - 6, r = R * .66, c = z / 2, tot = sum(parts, p => p.v) || 1; let a = -Math.PI / 2;
+  const z = Math.min(w, 230 * TK), R = z / 2 - 6, r = R * .66, c = z / 2, tot = sum(parts, p => p.v) || 1; let a = -Math.PI / 2;
   const pt = (rad, t) => `${(c + rad * Math.cos(t)).toFixed(2)} ${(c + rad * Math.sin(t)).toFixed(2)}`;
   const segs = parts.map((p, i) => {
     const d = p.v / tot * Math.PI * 2, full = parts.length === 1, g = full ? 0 : Math.min(d * .3, 1 / R), A = a + g, B = a + (full ? d - 1e-3 : d) - g; a += d; const big = B - A > Math.PI ? 1 : 0;

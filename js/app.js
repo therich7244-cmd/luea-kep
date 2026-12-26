@@ -152,7 +152,10 @@ function fillIcons() {
   }).catch(() => { /* js/guard.js จดไว้แล้ว ใช้รูปสำรองไปก่อน */ });
   return true;
 }
+// --th = ความสูงแถบบน (ไม่รวมขอบจอ) ใช้วางแถบที่ค้างอยู่ใต้แถบบน เพราะแถบบนสูงขึ้นเมื่อตัวอักษรใหญ่
+new ResizeObserver(() => { const t = $('.top'); document.documentElement.style.setProperty('--th', t.offsetHeight - parseFloat(getComputedStyle(t).paddingTop) + 4 + 'px'); }).observe($('.top'));
 (async function boot() {
+  watchText();
   $('#nav').innerHTML = NAV.map(n => n ? `<a href="#${n[0]}" data-r="${n[0]}">${icon(n[1])}${n[2]}</a>` : '<hr>').join('');
   $('#tabs').innerHTML = TABS.map(n => n ? `<a href="#${n[0]}" data-r="${n[0]}" data-tab="1">${icon(n[1])}<span>${n[2]}</span></a>` : `<button class="fab" data-act="add" aria-label="จดรายการ">${icon('plus')}</button>`).join('');
   $$('[data-i]').forEach(e => { e.insertAdjacentHTML('afterbegin', icon(e.dataset.i)); });
