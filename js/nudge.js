@@ -6,7 +6,7 @@ const NUDGES = [0, 2, 3, 5, 7], nudgeAt = () => NUDGES.includes(store.get('nudge
 const nudgeReady = () => barOk() && nudgeAt() > 0 && gapDays() >= nudgeAt() && store.get('nudgeOff') !== today() && ui.viaAdd !== today();
 const nudgeBar = () => {
   if (!nudgeReady()) return ''; const d = lastCheck();
-  return `<div class="note-bar" id="nudge-bar">${icon('calendar-clock')}<span><b>ไม่ได้จดมา ${gapDays()} วัน</b> (${d === lastEntry() ? 'ล่าสุด' : 'ตรวจล่าสุด'} ${fDate(d)})</span><button class="gh" data-act="nudgeOff" aria-label="ปิด ไม่เตือนอีกวันนี้">${icon('x')}</button><div class="nd" role="group" aria-label="จดของวันที่ขาดไป">${gapList().map(x => `<button class="day" data-act="add" data-date="${x}" aria-label="จดของ${fDay(x)} ${fDate(x)}">${DOW[toDate(x).getDay()]} ${toDate(x).getDate()}</button>`).join('')}<button data-act="noSpend">ไม่ได้ใช้เงิน</button></div></div>`;
+  return `<div class="note-bar" id="nudge-bar">${icon('calendar-clock')}<span><b>ไม่ได้จดมา ${gapDays()} วัน</b> (${d === lastEntry() ? 'ล่าสุด' : 'ตรวจล่าสุด'} ${fDate(d, { year: gapDays() > 300 })})</span><button class="gh" data-act="nudgeOff" aria-label="ปิด ไม่เตือนอีกวันนี้">${icon('x')}</button><div class="nd" role="group" aria-label="จดของวันที่ขาดไป">${gapList().map(x => `<button class="day" data-act="add" data-date="${x}" aria-label="จดของ${fDay(x)} ${fDate(x)}">${DOW[toDate(x).getDay()]} ${toDate(x).getDate()}</button>`).join('')}<button data-act="noSpend">ไม่ได้ใช้เงิน</button></div></div>`;
 };
 A.nudgeOff = () => { store.set('nudgeOff', today()); render(); };
 A.noSpend = () => { store.set('noSpend', today()); render(); };
