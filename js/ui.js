@@ -153,7 +153,7 @@ function txForm(init = {}) {
     foot: `${f.id ? '' : '<button class="btn" id="tx-more">บันทึกและจดต่อ</button>'}<button class="btn pri" id="tx-ok">${icon('check')}บันทึก</button>`,
   });
   const amt = $('#tx-amt', d), note = $('#tx-note', d), pad = $('#tx-pad', d);
-  const eq = () => { const v = calc(amt.value), op = /[+\-−×÷*/kก-๙]/i.test(amt.value.slice(1)); $('#tx-eq', d).textContent = op && v != null ? '= ' + num(v) : ''; };
+  const eq = () => { const len = amt.value.length; amt.dataset.n = len > 11 ? 3 : len > 9 ? 2 : len > 6 ? 1 : 0; const v = calc(amt.value), op = /[+\-−×÷*/kก-๙]/i.test(amt.value.slice(1)); $('#tx-eq', d).textContent = op && v != null ? '= ' + num(v) : ''; };
   // ---- สกุลเงิน ----
   const rate = () => f.rate || FX.peek(f.cur, f.date).r, baseAmt = v => f.cur ? f.fxb || FX.conv(v, rate()) : v; let fxOpen = false;
   const drawFx = () => {
