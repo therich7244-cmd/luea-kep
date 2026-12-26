@@ -184,6 +184,20 @@ Object.assign(A, {
 // ---------- รายงาน ----------
 // ถ้าช่วงนี้ยังไม่จบ เทียบกับช่วงก่อนแค่จำนวนวันเท่ากัน ไม่ใช่เทียบครึ่งเดือนกับทั้งเดือน
 const samePart = (p, q) => { const T = today(); if (!q || !inP(p, T) || p.to === T) return q; const end = addDays(q.from, diffDays(p.from, T)); return { ...q, to: end < q.to ? end : q.to, part: true }; };
+// การ์ดสุขภาพการเงิน (คำนวณที่ health() ใน js/data.js)  ช่วงที่ยังไม่จบคิดถึงวันนี้ และเทียบกับช่วงก่อนหน้าทั้งช่วง
+// ทศนิยมหนึ่งตำแหน่ง ปัดไปทางที่ไม่ดูดีเกินจริง ตัวเลขกับคำอธิบายจึงไม่ขัดกันตรงขอบเกณฑ์ เช่น 19.96% ไม่ขึ้นเป็น 20% “พอใช้”
+const pctOf = (a, b, r) => `${nf1.format(Math[r](a * 1000 / b) / 10)}%`.replace('-', '−'), nf1 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+const saveLevel = r => r < 0 ? ['ใช้เกินรายรับ', 'badt'] : r < .1 ? ['ควรระวัง', 'warnt'] : r < .2 ? ['พอใช้', ''] : ['ดี', 'good'], loanLevel = r => r > .4 ? ['สูงกว่าเกณฑ์ทั่วไป', 'badt'] : ['อยู่ในเกณฑ์ทั่วไป', 'good'];
+function healthCard(p) {
+  const T = today(), now = inP(p, T), h = health(now ? { ...p, to: T } : p), q = now && prevPeriod(p), o = q && health(q), none = 'ยังไม่มีรายรับในช่วงนี้';
+  const was = f => o ? `<small class="was">ช่วงก่อนหน้า ${q.kind === 'custom' ? `${fDate(q.from)} – ${fDate(q.to)}` : q.label} <b>${o.inc ? f(o) : 'ไม่มีรายรับ'}</b></small>` : '';
+  const box = (id, label, num, [word, cls], line, f) => `<div id="${id}"><span>${label}</span>${num ? `<b class="pc">${num}</b><em class="${cls}">${word}</em>` : `<p>${word}</p>`}${line ? `<small>${line}</small>` : ''}${was(f)}</div>`;
+  const rate = x => pctOf(x.save, x.inc, 'floor'), dsr = x => x.loan ? pctOf(x.loan, x.inc, 'ceil') : 'ไม่มียอดผ่อน';
+  const saved = box('hl-save', 'อัตราออม', h.inc ? rate(h) : '', h.inc ? saveLevel(h.rate) : [none, ''], h.inc ? `${h.save < 0 ? 'ใช้เกิน' : 'เหลือ'} ${money(Math.abs(h.save))} จากรายรับ ${money(h.inc)}` : '', rate);
+  const loan = box('hl-loan', 'ภาระผ่อนหนี้', h.inc && h.loan ? dsr(h) : '', !h.loan ? ['ไม่มียอดผ่อนในช่วงนี้', ''] : h.inc ? loanLevel(h.dsr) : [none, ''], h.loan ? `ผ่อน ${money(h.loan)}${h.inc ? ` จากรายรับ ${money(h.inc)}` : ''}` : '', dsr);
+  return card('สุขภาพการเงิน', `<div class="hl">${saved}${loan}</div><p class="mut">${ui.wallet === 'all' ? '' : 'คิดจากทุกกระเป๋า ไม่ใช่เฉพาะกระเป๋าที่กรองอยู่ '}เป็นเกณฑ์ทั่วไป ไม่ใช่คำแนะนำการเงิน</p>`, { cls: 'full', sub: p.label + (now ? ' ถึงวันนี้' : ''), act: `<button class="btn sm" data-act="loanCats">${icon('tag')}เลือกหมวดผ่อนหนี้</button>` });
+}
+A.loanCats = async () => { const ids = await pickCat({ type: 'expense', cur: loanCats(), multi: true, title: 'หมวดที่นับเป็นผ่อนหนี้' }); if (ids) { store.set('loanCats', ids); render(); } };
 V.reports = () => {
   const r = ui.rep, p = rangeOf(r), q = samePart(p, prevPeriod(p)), w = ui.wallet, list = txIn(p, w), t = totals(list), o = q && totals(txIn(q, w)), T = today(), isE = r.type === 'expense', tot = isE ? t.exp : t.inc;
   const par = r.cat && get('cats', r.cat), items = byCat(list, r.type, par ? par.id : null), sub = sum(items, x => x.v) || 1, top = items.slice(0, 6), rest = items.slice(6), pc = partColors(top), oldCat = q && new Map(byCat(txIn(q, w), r.type, par ? par.id : null).map(x => [x.c.id, x.v]));
@@ -212,6 +226,7 @@ V.reports = () => {
     <div class="stats"><div><span>รายรับ</span><b class="in">${money(t.inc)}</b>${delta(t.inc, o?.inc, true)}</div><div><span>รายจ่าย</span><b class="ex">${money(t.exp)}</b>${delta(t.exp, o?.exp, false)}</div><div><span>คงเหลือ</span><b>${money(t.net)}</b>${o ? `<small>${q.part ? 'ช่วงเดียวกันรอบก่อน' : 'ช่วงก่อน'} ${money(o.net)}</small>` : ''}</div></div>
     ${facts.length ? `<ul class="facts">${facts.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
     <div class="grid">
+    ${healthCard(p)}
     ${card(par ? `${par.name.length ? esc(par.name) : ''}` : isE ? 'เงินไปไหนบ้าง' : 'เงินมาจากไหน', `${par ? `<button class="btn sm" data-act="repCat">${icon('chevron-left')}กลับไปทุกหมวด</button>` : seg('repType', [['expense', 'รายจ่าย'], ['income', 'รายรับ']], r.type)}${items.length ? `<div class="dn-w"><div class="ch" id="c-do"></div><div class="bars">${items.map((x, i) => { const od = oldCat?.get(x.c.id); return `<button data-act="${par ? 'repList' : 'repCat'}" data-id="${esc(x.c.id)}"${par && x.c.id === par.id ? ' data-own="1"' : ''}><i class="dot" style="background:${i < 6 ? pc[i] : 'var(--mute-l)'}"></i>${bubble(x.c)}<span class="grow"><span class="l"><b>${esc(x.c.name)}</b><span class="n">${money(x.v)}</span></span><small>${(x.v / sub * 100).toFixed(1)}% · ${x.n} รายการ${od ? ` · ${x.v >= od ? 'เพิ่ม' : 'ลด'} ${Math.abs((x.v - od) / od * 100).toFixed(0)}%` : ''}</small></span></button>`; }).join('')}</div></div>${par ? `<button class="btn" data-act="repList" data-id="${esc(par.id)}">${icon('list-ordered')}ดูทุกรายการในหมวดนี้</button>` : ''}` : empty('chart-pie', 'ไม่มีข้อมูลในช่วงนี้', 'เลือกช่วงเวลาอื่น หรือเริ่มจดรายการ')}`, { cls: 'full', sub: p.label })}
     ${card(mon ? 'รายรับและรายจ่ายรายเดือน' : 'รายจ่ายรายวัน', `${seg('trend', [['day', 'รายวัน'], ['month', 'รายเดือน']], mon ? 'month' : 'day')}<div class="ch" id="c-tr"></div>${legend([...(mon ? [[RI, 'รายรับ']] : []), [RE, 'รายจ่าย'], ...(A1 ? [['dash', `จ่าย${avgName(A1)} ${mon ? 'เดือน' : 'วัน'}ละ ${moneyR(aV)}`]] : [])])}${avgNote(av)}${table([mon ? 'เดือน' : 'วันที่', 'รายรับ', 'รายจ่าย', 'คงเหลือ'], bk.map(b => [b.t, moneyR(b.v.inc), moneyR(b.v.exp), moneyR(b.v.net)]))}`, { act: avgPick('avg-tr'), sub: mon && !long ? `${bk.length} เดือน ถึง ${bk.at(-1).t}` : p.label, cls: hot ? '' : 'full' })}
     ${tagCard(list, p.label)}

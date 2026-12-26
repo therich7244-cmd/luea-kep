@@ -465,6 +465,30 @@ test('สรุปปี: การ์ดชวนดูขึ้นเฉพา
   same([at('2025-12-14'), at('2025-12-15'), at('2026-01-31'), at('2026-02-01'), at('2025-12-15', 29), at('2026-01-05', 30, { sample: true }), at('2026-01-05', 0)], [[null, 2025], [2025, 2025], [2025, 2025], [null, 2026], [null, 2025], [null, 2025], [null, 2026]]);
 });
 
+// ---------- สุขภาพการเงิน ----------
+const HC = () => [...['food', 'car', 'carloan'].map(id => ({ id, name: id })), { id: 'fuel', name: 'น้ำมัน', parent: 'car' }, { id: 'loan', name: 'ผ่อนของ', off: true }, { id: 'tv', name: 'ทีวี', parent: 'loan' }, { id: 'pay', name: 'เงินเดือน', type: 'income' }].map((c, order) => ({ type: 'expense', icon: 'tag', color: 0, kw: '', parent: null, order, ...c }));
+const H = (txns, x = {}, kind = 'month', off = 0) => { load({ wallets: [wallet('a'), wallet('b'), wallet('card', { kind: 'credit' })], cats: HC(), debts: [{ id: 'own', dir: 'borrow', person: 'ก' }, { id: 'lent', dir: 'lend', person: 'ข' }], txns, ...x }); return get(`health(period('${kind}', ${off}))`); };
+const debtTx = (id, type, amt, date, debtId) => tx(id, type, amt, date, { debtId, noReport: true }), earn = (a = 3000000) => tx('in', 'income', a, '2026-03-01', { cid: 'pay' });
+test('สุขภาพการเงิน: อัตราออมคิดทุกกระเป๋า ไม่นับโอนและรายการที่กันออก', () => {
+  same(H([earn(), tx('1', 'expense', 2000000, '2026-03-02', { cid: 'food' }), tx('2', 'expense', 400000, '2026-03-05', { wid: 'b' }), tx('3', 'transfer', 700000, '2026-03-06', { wid2: 'b' }), tx('4', 'expense', 999, '2026-03-06', { noReport: true }), tx('5', 'expense', 999, '2026-02-28')]), { inc: 3000000, save: 600000, rate: .2, loan: 0, dsr: 0 });
+});
+test('สุขภาพการเงิน: ผ่อนรถกับคืนหนี้ที่ยืมมานับเป็นยอดผ่อน จ่ายบิลบัตรและหนี้ที่ให้ยืมไม่นับ', () => {
+  const l = [earn(), tx('1', 'expense', 600000, '2026-03-02', { cid: 'carloan' }), debtTx('2', 'expense', 300000, '2026-03-03', 'own')], h = H(l); same([h.loan, h.dsr], [900000, .3]);
+  same(H([...l, tx('3', 'transfer', 500000, '2026-03-04', { wid2: 'card' }), debtTx('4', 'expense', 400000, '2026-03-04', 'lent'), debtTx('5', 'income', 100000, '2026-03-05', 'lent'), debtTx('6', 'income', 800000, '2026-03-05', 'own'), debtTx('7', 'expense', 100, '2026-02-05', 'own')]), h);
+});
+test('สุขภาพการเงิน: ไม่มีรายรับเป็น null จ่ายเกินรับติดลบ', () => {
+  const l = [tx('1', 'expense', 4500000, '2026-03-02', { cid: 'carloan' })], z = H(l); same([z.rate, z.dsr, z.loan], [null, null, 4500000]); same(H([...l, earn()]).rate, -.5);
+});
+test('สุขภาพการเงิน: หมวดย่อยใต้หมวดผ่อนนับรวม รวมหมวดในกรุ และใช้หมวดที่ผู้ใช้เลือกแทนได้', () => {
+  const l = [earn(), tx('1', 'expense', 100, '2026-03-02', { cid: 'loan' }), tx('2', 'expense', 20, '2026-03-02', { cid: 'tv' }), tx('3', 'expense', 3, '2026-03-02', { cid: 'fuel' })];
+  same(H(l).loan, 120); same(get('loanCats()'), ['carloan', 'loan']);
+  try { run("store.set('loanCats', ['car', 'gone'])"); same([H(l).loan, get('loanCats()')], [3, ['car']]); run("store.set('loanCats', [])"); same(H(l).loan, 0, 'เลือกว่าไม่มีหมวดไหน'); } finally { run("store.set('loanCats', null)"); }
+});
+test('สุขภาพการเงิน: ตัวเลขกับคำอธิบายไม่ขัดกันตรงขอบเกณฑ์', () => {
+  same([[2000, 'floor'], [1996, 'floor'], [-1, 'floor'], [4000, 'ceil'], [4001, 'ceil'], [2900, 'floor'], [-1234567, 'floor']].map(([a, r]) => app('pctOf', a, 10000, r)), ['20%', '19.9%', '−0.1%', '40%', '40.1%', '29%', '−12,345.7%']);
+  same([.2, .1999, .1, .0999, 0, -.0001].map(r => app('saveLevel', r)[0]), ['ดี', 'พอใช้', 'พอใช้', 'ควรระวัง', 'ควรระวัง', 'ใช้เกินรายรับ']); same([.4, .4001].map(r => app('loanLevel', r)[0]), ['อยู่ในเกณฑ์ทั่วไป', 'สูงกว่าเกณฑ์ทั่วไป']);
+});
+
 // ---------- เลขรุ่นและไฟล์ออฟไลน์ ----------
 const sw = read('sw.js'), FILES = vm.runInNewContext(sw.match(/const FILES = (\[[^\]]*\])/)[1]);
 test('เลขรุ่นใน js/core.js ตรงกับ sw.js', () => same(sw.match(/CACHE = 'luea-kep-([^']+)'/)[1], get('APP.version')));
