@@ -11,6 +11,9 @@ const groupBy = (a, f) => { const m = new Map(); for (const x of a) { const k = 
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ICONS['circle-ellipsis']}</svg>`;
 
+// เทียบเลขรุ่นทีละส่วนแบบตัวเลข (2.9.0 เก่ากว่า 2.10.0) คืนค่าบวกเมื่อ a ใหม่กว่า b
+const cmpVer = (a, b) => { const [x, y] = [a, b].map(v => String(v).split('.').map(n => parseInt(n, 10) || 0)); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+
 // ---------- เงิน: เก็บเป็นสตางค์ (จำนวนเต็ม) เพื่อไม่ให้ทศนิยมเพี้ยน ----------
 const nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const nf2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

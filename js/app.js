@@ -130,8 +130,10 @@ function lock(why) {
   $('#pin-ok', d).onclick = t; $('form', d).onsubmit = e => { e.preventDefault(); t(); }; $('#pin-in', d).focus();
   $('#pin-f', d)?.addEventListener('click', async () => { if (await ask('ลืมรหัสล็อก', 'ทางเดียวคือลบข้อมูลทั้งหมดในเครื่องนี้ แล้วกู้คืนจากไฟล์สำรองถ้ามี', [{ label: 'ลบข้อมูลทั้งหมด', v: 1, cls: 'dan' }])) { S.meta.pin = null; await fresh(); ok = true; locked = false; document.body.classList.remove('locked'); d.close(); } });
 }
-let away = 0, day = today();
-document.addEventListener('visibilitychange', () => { if (document.hidden) { away = Date.now(); return; } if (S.meta.pin && away && Date.now() - away > 6e4) lock(); if (day !== today()) { day = today(); memo.clear(); runRecurs(); if (!document.querySelector('dialog[open]')) render(); } });
+let away = 0, day = today(), updated = false; // updated = ติดตั้งรุ่นใหม่แล้ว แต่หน้านี้ยังเป็นรุ่นเก่า
+// เปิดรุ่นใหม่ให้เองเมื่อกลับมาหลังพักเกิน 1 นาที  รอรอบหน้าถ้ามีหน้าต่างเปิดอยู่ พิมพ์ช่องจดเร็วค้างไว้ หรือใช้โหมดชั่วคราวซึ่งข้อมูลจะหาย
+const canRenew = () => updated && !DB.memory && !document.querySelector('dialog[open]') && !$('#quick-in')?.value.trim();
+document.addEventListener('visibilitychange', () => { if (document.hidden) { away = Date.now(); return; } const long = away && Date.now() - away > 6e4, renew = long && canRenew(); if (S.meta.pin && long) lock(); if (renew) return location.reload(); if (day !== today()) { day = today(); memo.clear(); runRecurs(); if (!document.querySelector('dialog[open]')) render(); } });
 bus && (bus.onmessage = async () => { if (DB.bad) return; await loadAll(); undoOps = null; if (!document.querySelector('dialog[open]')) render(); });
 addEventListener('claude:export', e => { if (ui.route === 'list') e.detail.setRows('#res', filtered().map(t => Object.fromEntries(rowsOf([t])[0].map((v, i) => [HEAD[i], v])))); });
 
@@ -143,9 +145,10 @@ addEventListener('claude:export', e => { if (ui.route === 'list') e.detail.setRo
   reindex(); route(); if (!V[ui.route]) render();
   if (S.meta.pin && crypto.subtle) lock();
   if (!opened) openFailed(); else if (!S.wallets.length) welcome(); else { await runRecurs(); const dr = store.get('draft'); if (dr && Date.now() - dr.at < 18e5 && (dr.f.x || dr.f.note) && !locked) txForm(dr.f); else store.set('draft', null); }
+  if (opened) News.start();
   if (SY.on() && GD.can()) GD.load().catch(() => { SY.err = 'net'; SY.paint(); });
   // ขอให้เบราว์เซอร์ไม่ลบข้อมูลเอง  ข้าม Firefox เพราะจะเด้งถามผู้ใช้
   if (S.txns.length && !/Firefox\//.test(navigator.userAgent)) (async () => { try { if (!await navigator.storage.persisted()) await navigator.storage.persist(); } catch { /* ไม่รองรับ */ } })();
-  if ('serviceWorker' in navigator && !inClaude() && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').then(r => r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('มีรุ่นใหม่พร้อมใช้', { act: 'reload', label: 'เปิดใหม่' }); }); })).catch(() => { /* ใช้ต่อได้ แค่ไม่มีโหมดออฟไลน์ */ });
+  if ('serviceWorker' in navigator && !inClaude() && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').then(r => r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { updated = true; toast('มีรุ่นใหม่พร้อมใช้', { act: 'reload', label: 'เปิดใหม่', keep: true }); } }); })).catch(() => { /* ใช้ต่อได้ แค่ไม่มีโหมดออฟไลน์ */ });
 })();
 A.reload = () => location.reload();

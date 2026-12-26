@@ -489,6 +489,22 @@ test('สุขภาพการเงิน: ตัวเลขกับคำ
   same([.2, .1999, .1, .0999, 0, -.0001].map(r => app('saveLevel', r)[0]), ['ดี', 'พอใช้', 'พอใช้', 'ควรระวัง', 'ควรระวัง', 'ใช้เกินรายรับ']); same([.4, .4001].map(r => app('loanLevel', r)[0]), ['อยู่ในเกณฑ์ทั่วไป', 'สูงกว่าเกณฑ์ทั่วไป']);
 });
 
+// ---------- มีอะไรใหม่ ----------
+test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
+  for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }
+});
+test('NEWS: มีรุ่นปัจจุบัน เรียงจากใหม่ไปเก่า วันที่ถูกต้อง และมีข้อความทุกรุ่น', () => {
+  const N = get('NEWS'); assert.ok(N.some(n => n[0] === get('APP.version')), 'เพิ่มรายการของรุ่นนี้ใน NEWS (js/help.js)');
+  N.forEach(([v, d, l], i) => { assert.ok(/^\d+\.\d+\.\d+$/.test(v) && app('isISO', d) && l.length && l.every(x => x.trim() && !/[\n<]/.test(x)), v); if (i) assert.ok(app('cmpVer', N[i - 1][0], v) > 0, 'ลำดับ ' + v); });
+});
+test('newsSince: เฉพาะรุ่นที่ใหม่กว่าที่จำไว้ ไม่เกิน 3 รุ่นล่าสุด ไม่มีค่าที่จำไว้ไม่แสดงอะไร', () => {
+  const N = get('NEWS.filter(n => cmpVer(n[0], APP.version) <= 0).map(n => n[0])'), at = s => app('newsSince', s).map(n => n[0]);
+  same([at(null), at(undefined), at(get('APP.version')), at('99.0.0')], [[], [], [], []]); same(at(N[1]), [N[0]]); same(at(N[2]), N.slice(0, 2)); same(at('2.9.0'), N.slice(0, 3));
+});
+test('snapshot: มีเลขรุ่น และเลขรุ่นไม่เปลี่ยนผลการรวมข้อมูล', () => {
+  load({ ...base(), txns: [tx('1', 'expense', 100, TODAY, { mt: 5 })] }); const s = get('snapshot()'); same(s.ver, get('APP.version')); same(app('mergeOps', s), []); load(base()); same(app('mergeOps', s), app('mergeOps', without(s, 'ver')));
+});
+
 // ---------- เลขรุ่นและไฟล์ออฟไลน์ ----------
 const sw = read('sw.js'), FILES = vm.runInNewContext(sw.match(/const FILES = (\[[^\]]*\])/)[1]);
 test('เลขรุ่นใน js/core.js ตรงกับ sw.js', () => same(sw.match(/CACHE = 'luea-kep-([^']+)'/)[1], get('APP.version')));

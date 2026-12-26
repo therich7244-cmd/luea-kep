@@ -181,3 +181,5 @@ dialog{border:0;padding:0;color:inherit}.sheet{background:var(--card);width:100%
 .amap .hm{aspect-ratio:auto;min-height:clamp(40px,11vw,52px)}#year-bar{flex-wrap:nowrap}#year-bar span{flex-basis:0}#year-bar button{flex:none}
 /* สุขภาพการเงินในหน้ารายงาน */
 .hl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px 28px}.hl>div{display:grid;align-content:start;justify-items:start;gap:2px}.hl span{color:var(--mute);font-size:15px}.hl .pc{font-size:clamp(26px,4vw,34px);line-height:1.2}.hl p{margin:4px 0;font-weight:600}.hl em{font-style:normal;font-weight:600}.hl em.good{color:var(--good)}.hl em.badt{color:var(--ex-t)}.hl em.warnt{color:var(--warn)}.hl small{font-size:14px;color:var(--mute)}.hl .was b{color:var(--ink)}
+/* มีอะไรใหม่ และปุ่มปิดของ toast ที่ค้างไว้ */
+.news{display:grid;gap:18px}.news h3{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;margin-bottom:6px}.news h3 small{font-weight:400;font-size:14px;color:var(--mute)}#toast .tx{padding:8px;display:grid;place-items:center;color:inherit}

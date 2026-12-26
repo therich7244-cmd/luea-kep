@@ -65,7 +65,14 @@ function mergeOps(R) {
 const snapshot = () => {
   const data = {}; for (const s of SY_STORES) data[s] = [...S[s]].sort((a, b) => a.id < b.id ? -1 : 1);
   const meta = { mt: S.meta.mt || 0 }; for (const k of SHARED) meta[k] = S.meta[k];
-  return { app: APP.id, schema: APP.schema, data, dels: Object.fromEntries([...DEL].sort((a, b) => a[0] < b[0] ? -1 : 1)), meta };
+  return { app: APP.id, schema: APP.schema, ver: APP.version, data, dels: Object.fromEntries([...DEL].sort((a, b) => a[0] < b[0] ? -1 : 1)), meta };
+};
+// อีกเครื่องใช้รุ่นใหม่กว่า: บอกครั้งเดียวต่อการเปิดแอพ และให้เบราว์เซอร์เริ่มโหลดรุ่นใหม่ไว้  ไฟล์จากรุ่นก่อน 2.20.0 ไม่มี ver
+let peerTold = false;
+const peerVer = v => {
+  if (peerTold || typeof v !== 'string' || cmpVer(v, APP.version) <= 0) return; peerTold = true;
+  if (!toast.kept) toast('อีกเครื่องใช้รุ่นใหม่กว่า เปิดแอปใหม่เพื่ออัปเดต', { act: 'reload', label: 'เปิดใหม่', keep: true });
+  navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => { /* ออฟไลน์ */ });
 };
 const cleanDels = d => { const o = {}; if (d && typeof d === 'object') for (const [k, t] of Object.entries(d)) if (/^[a-z]+\|[\w-]{1,80}$/.test(k) && Number.isSafeInteger(t) && t > 0) o[k] = t; return o; };
 const hashOf = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
@@ -135,7 +142,7 @@ const SY = {
     for (const f of files) if (/^d-[\w-]+\.gz$/.test(f.name) && f.name !== mine) {
       const at = Date.parse(f.modifiedTime) || 0;
       if (!full && SY.rec.seen?.[f.id] === f.md5Checksum) { peers[f.id] = { ...old[f.id], at }; seen[f.id] = f.md5Checksum; continue; }
-      let R, who, n; try { const u = await GD.get(f.id), j = JSON.parse(new TextDecoder().decode(u[0] === 31 && u[1] === 139 ? fflate.gunzipSync(u) : u)); who = PEER[j.who] ? j.who : ''; n = j.data?.txns?.length || 0; if (j.app !== APP.id) throw 0; if (j.schema > APP.schema) throw Error('newer'); R = { data: cleanData(j.data), dels: cleanDels(j.dels), meta: { ...cleanMeta(j.meta), mt: Number.isSafeInteger(j.meta?.mt) ? j.meta.mt : 0 } }; } catch (e) { if (e instanceof Error && ['net', 'login', 'busy', 'newer'].includes(e.message)) throw e; peers[f.id] = { ...old[f.id], at, bad: true }; continue; } // ไฟล์เสียของเครื่องอื่นไม่ทำให้เครื่องนี้หยุด
+      let R, who, n; try { const u = await GD.get(f.id), j = JSON.parse(new TextDecoder().decode(u[0] === 31 && u[1] === 139 ? fflate.gunzipSync(u) : u)); who = PEER[j.who] ? j.who : ''; n = j.data?.txns?.length || 0; if (j.app !== APP.id) throw 0; peerVer(j.ver); if (j.schema > APP.schema) throw Error('newer'); R = { data: cleanData(j.data), dels: cleanDels(j.dels), meta: { ...cleanMeta(j.meta), mt: Number.isSafeInteger(j.meta?.mt) ? j.meta.mt : 0 } }; } catch (e) { if (e instanceof Error && ['net', 'login', 'busy', 'newer'].includes(e.message)) throw e; peers[f.id] = { ...old[f.id], at, bad: true }; continue; } // ไฟล์เสียของเครื่องอื่นไม่ทำให้เครื่องนี้หยุด
       const ops = mergeOps(R); got += ops.filter(o => o.s === 'txns').length;
       if (ops.length && !await commit(ops, '', { undo: false, merge: true })) throw Error('local');
       seen[f.id] = f.md5Checksum; peers[f.id] = { at, who, n };

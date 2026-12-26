@@ -3,11 +3,14 @@
 const A = {}; // การกระทำทั้งหมด เรียกจาก data-act ใน HTML
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(APP.id + ':' + k)); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(APP.id + ':' + k) : localStorage.setItem(APP.id + ':' + k, JSON.stringify(v)); } catch { /* บางเบราว์เซอร์ปิดไว้ */ } } };
 
-function toast(msg, { act, label, bad } = {}) {
-  let t = $('#toast'); (document.querySelector('dialog[open]:last-of-type') || document.body).append(t);
-  t.className = bad ? 'bad' : ''; t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button data-act="${act}">${esc(label)}</button>` : ''}`; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, act ? 7000 : 3800);
+// keep = ค้างไว้จนกดปุ่มหรือกดปิด ข้อความอื่นแทรกได้ แล้วของที่ค้างจะกลับมา  อยู่นอกหน้าต่างเสมอ จะได้ไม่บังปุ่มบันทึกในฟอร์ม
+function toast(msg, { act, label, bad, keep } = {}) {
+  let t = $('#toast'); if (keep) { toast.kept = { msg, act, label }; if (!t.hidden && !toast.stay) return; } toast.stay = !!keep;
+  (!keep && document.querySelector('dialog[open]:last-of-type') || document.body).append(t);
+  t.className = bad ? 'bad' : ''; t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button data-act="${act}">${esc(label)}</button>` : ''}${keep ? `<button class="tx" data-act="toastOff" aria-label="ปิด">${icon('x')}</button>` : ''}`; t.hidden = false;
+  clearTimeout(toast.t); if (!keep) toast.t = setTimeout(toastEnd, act ? 7000 : 3800);
 }
+const toastEnd = () => { $('#toast').hidden = true; if (toast.kept) toast(toast.kept.msg, { ...toast.kept, keep: true }); };
 function sheet({ title, body, foot = '', cls = '', onClose, head = '' }) {
   const d = document.createElement('dialog'); d.className = 'sheet ' + cls;
   d.innerHTML = `<header><h2>${esc(title)}</h2>${head}<button class="ib" data-act="close" aria-label="ปิด">${icon('x')}</button></header><div class="sb">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
@@ -18,6 +21,7 @@ function sheet({ title, body, foot = '', cls = '', onClose, head = '' }) {
 }
 A.close = el => el.closest('dialog')?.close();
 A.undo = () => { $('#toast').hidden = true; undo(); };
+A.toastOff = () => { toast.kept = null; $('#toast').hidden = true; };
 // กล่องยืนยัน: choices [{label, v, cls}]
 const ask = (title, text, choices) => new Promise(ok => {
   let v = null; const d = sheet({ title, cls: 'small', body: `<p>${esc(text)}</p>`, foot: `<button class="btn" data-v="">ยกเลิก</button>` + choices.map((c, i) => `<button class="btn ${c.cls || 'pri'}" data-v="${i}">${esc(c.label)}</button>`).join(''), onClose: () => ok(v) });
