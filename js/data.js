@@ -292,6 +292,72 @@ async function runRecurs() {
 }
 const dueList = (days = 14) => S.recurs.map(r => ({ r, d: nextOf(r) })).filter(x => x.d && x.d <= addDays(today(), days)).sort((a, b) => a.d < b.d ? -1 : 1);
 
+// ---------- เงินล่วงหน้า ----------
+// กระเป๋าที่ใช้คาดการณ์: เงินที่หยิบใช้ได้จริง ไม่รวมบัตรเครดิต กระเป๋าในกรุ และกระเป๋าที่ไม่นับในเงินทั้งหมด
+const spendWallets = () => S.wallets.filter(w => w.inTotal && !w.off && w.kind !== 'credit');
+// ใช้จ่ายทั่วไปเฉลี่ยต่อวัน (ปัดเป็นบาทเต็ม) จากเดือนเต็มชุดเดียวกับ avgBack(3) ไม่รวมรายการประจำและหนี้ เพราะคาดการณ์แยกไว้แล้ว  0 = ข้อมูลยังไม่ครบเดือน
+const dailySpend = () => {
+  const ms = Array.from({ length: avgBack(3).m }, (_, i) => period('month', -1 - i)); if (!ms.length) return 0;
+  return 100 * Math.round(sum(ms, z => sum(txIn(z), t => t.type === 'expense' && !t.recurId && !t.debtId ? t.amt : 0)) / sum(ms, z => diffDays(z.from, z.to) + 1) / 100);
+};
+// ยอดคาดการณ์สิ้นวันตั้งแต่พรุ่งนี้ไปอีก days วัน อ่านข้อมูลอย่างเดียว
+// items: { k: recur|card|debt|tx, id, name, type, amt, v = ผลต่อยอด, bal = ยอดหลังรายการ, tag, n = จำนวนครั้งที่ค้าง, on = วันกำหนดเดิม }
+// late = หนี้ที่ถึงหรือเลยกำหนดแล้ว ไม่นับในยอด  spend = ใช้จ่ายทั่วไปที่หักต่อวัน
+function forecast(days = 30, { daily = true } = {}) {
+  const T = today(), D1 = addDays(T, 1), end = addDays(T, days), own = new Set(spendWallets().map(w => w.id)), at = new Map(), bal0 = balances(T), put = (d, x) => at.has(d) ? at.get(d).push(x) : at.set(d, [x]);
+  const eff = t => sum([t.wid, ...(t.type === 'transfer' ? [t.wid2] : [])].filter(w => own.has(w)), w => effect(t, w));
+  const flow = (t, x) => { const v = eff(t), out = t.type !== 'transfer' && !own.has(t.wid); return { type: t.type, amt: t.amt, wid: t.wid, wid2: t.wid2 || null, cid: t.cid || null, name: t.note || '', v, tag: out ? walOf(t.wid).kind === 'credit' ? 'บนบัตร' : 'ไม่นับรวม' : '', ...x }; };
+  const soon = S.txns.filter(t => t.date > T && t.date <= end); // จดวันที่ล่วงหน้าไว้แล้ว
+  for (const t of soon) put(t.date, flow(t, { k: 'tx', id: t.id }));
+  const toCard = []; // การโอนเข้าบัตรจากรายการประจำ [บัตร, วันกำหนด]
+  for (const r of S.recurs) {
+    if (r.off) continue; let miss = 0, first = null;
+    for (let n = r.n || 0, g = 0; g < 9999; n++, g++) {
+      const d = occ(r, n), id = `txns|r-${r.id}-${d}`; if (d > end || (r.end && d > r.end)) break;
+      if (r.auto && (d <= T || get('txns', id.slice(5)) || DEL.has(id))) continue; // ลงรายการไปแล้ว หรือผู้ใช้ลบครั้งนั้นเอง (เหมือน runRecurs)
+      if (r.type === 'transfer') toCard.push([r.wid2, d]);
+      if (d <= T) { miss++; first ||= d; } else put(d, flow(r, { k: 'recur', id: r.id }));
+    }
+    if (miss) { const x = flow(r, { k: 'recur', id: r.id, n: miss, on: first }); put(D1, { ...x, amt: x.amt * miss, v: x.v * miss, tag: x.tag ? 'ค้าง · ' + x.tag : 'ค้าง' }); }
+  }
+  for (const w of cards()) {
+    const c = cardCycle(w); if (!c) continue;
+    const bill = (amt, d, tag) => { if (amt > 0 && d <= end) put(d <= T ? D1 : d, { k: 'card', id: w.id, name: `จ่ายบิล ${w.name}`, type: 'transfer', amt, v: -amt, tag, on: d }); };
+    // โอนเข้าบัตรที่จดล่วงหน้าไว้แล้ว ตัดยอดบิลที่ครบกำหนดก่อน เหลือแล้วจึงตัดบิลถัดไป
+    const cut2 = domIn(addMonths(c.lastCut.slice(0, 8) + '01', 1), w.cut), due2 = cardCycle(w, cut2).due, paid = d => sum(soon, t => t.type === 'transfer' && t.wid2 === w.id && t.date <= d ? t.amt : 0), used = Math.min(c.left, paid(c.due));
+    const auto = (a, b) => toCard.some(([id, d]) => id === w.id && d > a && d <= b); // มีรายการประจำจ่ายบิลรอบนั้นอยู่แล้ว ครั้งที่ค้างนับเป็นการจ่ายพรุ่งนี้
+    if (!auto('', c.due > T ? c.due : T)) bill(c.left - used, c.due, c.due < T ? 'เลยกำหนด' : c.due === T ? 'ครบกำหนดวันนี้' : '');
+    if (!auto(cut2, due2)) bill(c.current - (paid(due2) - used), due2, 'ประมาณ');
+  }
+  const owe = S.debts.filter(d => d.due && d.due <= end).map(d => ({ d, i: debtInfo(d) })).filter(x => !x.i.done && x.i.left > 0);
+  for (const { d, i } of owe) if (d.due > T) { const lend = d.dir === 'lend'; put(d.due, { k: 'debt', id: d.id, name: lend ? `${d.person} คืนเงิน` : `คืนเงิน ${d.person}`, type: lend ? 'income' : 'expense', amt: i.left, v: lend ? i.left : -i.left, tag: lend ? 'ถ้าได้คืนตามกำหนด' : '' }); }
+  const start = sum([...own], id => bal0.get(id) || 0), spend = daily ? dailySpend() : 0, out = []; let bal = start, low = Infinity, lowDate = null;
+  for (let d = D1; d <= end; d = addDays(d, 1)) {
+    bal -= spend; const items = (at.get(d) || []).sort((a, b) => (b.v > 0) - (a.v > 0)); // เงินเข้าก่อน ยอดระหว่างวันจึงไม่ติดลบหลอก
+    for (const x of items) x.bal = bal += x.v;
+    if (bal < low) { low = bal; lowDate = d; } out.push({ d, items, bal });
+  }
+  return { start, end: bal, low, lowDate, days: out, spend, late: owe.filter(x => x.d.due <= T).map(({ d, i }) => ({ id: d.id, person: d.person, dir: d.dir, due: d.due, left: i.left })) };
+}
+
+// ---------- สรุปทั้งปี ----------
+// ปีปฏิทิน ทุกกระเป๋า นับรายการชุดเดียวกับหน้ารายงาน  ปีที่ยังไม่จบเทียบกับช่วงเดียวกันของปีก่อน (samePart)
+const thisYear = () => +today().slice(0, 4);
+function yearSummary(y) {
+  const T = today(), p = period('year', y - thisYear()), list = txIn(p), sums = l => { const t = totals(l); return { ...t, rate: t.inc ? t.net / t.inc : null }; }, t = sums(list), old = txIn(samePart(p, prevPeriod(p)));
+  const months = Array.from({ length: 12 }, (_, i) => { const l = list.filter(x => +x.date.slice(5, 7) === i + 1); return { m: i, n: l.length, ...totals(l) }; });
+  // เดือนที่ไม่มีรายการเลย (ยังไม่เริ่มจดหรือไม่ได้จด) และเดือนที่ยังไม่ถึง ไม่นับว่าใช้น้อย
+  const ok = months.filter(x => x.n && `${y}-${p2(x.m + 1)}-01` <= T).sort((a, b) => b.exp - a.exp || a.m - b.m), days = [...new Set(list.map(x => x.date))].sort();
+  let run = 0, streak = 0; days.forEach((d, i) => { run = i && addDays(days[i - 1], 1) === d ? run + 1 : 1; streak = Math.max(streak, run); });
+  const top = list.reduce((a, x) => x.type === 'expense' && (!a || x.amt > a.amt) ? x : a, null);
+  return { y, ...t, partial: y === thisYear(), prev: old.length ? sums(old) : null, cats: byCat(list, 'expense').slice(0, 5).map(x => ({ ...x, share: x.v / t.exp })), months, most: ok[0]?.exp ? ok[0] : null, least: ok.length > 1 ? ok.at(-1) : null, top: top && { id: top.id, note: top.note || '', cat: catOf(top).name, date: top.date, amt: top.amt }, n: list.length, days: days.length, streak };
+}
+const recYears = () => [...new Set(S.txns.filter(counted).map(t => +t.date.slice(0, 4)))].filter(y => y <= thisYear()).sort((a, b) => b - a);
+// ปีที่หน้าสรุปเปิดให้ก่อน: เดือนมกราคมเป็นปีที่เพิ่งจบ ถ้าปีนั้นมีรายการ
+const firstYear = () => { const y = thisYear(); return today().slice(5, 7) === '01' && recYears().includes(y - 1) ? y - 1 : y; };
+// ปีที่ชวนดูสรุปในหน้าภาพรวม (15 ธ.ค. ถึง 31 ม.ค. และจดไว้อย่างน้อย 30 รายการ)  null = ไม่ชวน
+const yearReady = () => { const md = today().slice(5), y = md >= '12-15' ? thisYear() : md <= '01-31' ? thisYear() - 1 : 0; return y && !S.meta.sample && txIn(period('year', y - thisYear())).length >= 30 ? y : null; };
+
 // ---------- ข้อมูลตัวอย่าง ----------
 function sampleData() {
   let seed = 20261; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

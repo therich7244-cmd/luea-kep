@@ -378,6 +378,79 @@ test('ซิงก์รุ่นเก่า: บัตรที่ไม่ม
   merge({ wallets: [W(30)] }); same(at(), [W(30, off)], 'เครื่องเก่าแก้ต่อ 0 ยังอยู่'); same(ops(W(10, set)), [], 'ค่าเก่าจากเครื่องที่สามไม่กลับมา');
 });
 
+// ---------- เงินล่วงหน้า ----------
+const rec = (id, type, amt, start, x = {}) => recur({ id, type, amt, start, auto: true, ...x }), bank = (init = 1e6, x) => wallet('a', { kind: 'bank', init, ...x });
+const fc = (n = 30, o = { daily: false }) => { const f = app('forecast', n, o); f.at = Object.fromEntries(f.days.map(x => [x.d, x.bal])); f.items = f.days.flatMap(x => x.items.map(i => [x.d, i.id, i.v, i.tag])); return f; };
+test('เงินล่วงหน้า: เงินเดือนเพิ่มยอด ค่าเช่าลดยอด ตรงวัน และช่วงเริ่มพรุ่งนี้', () => {
+  load({ wallets: [bank(), wallet('off', { init: 5e6, off: true }), wallet('hid', { init: 5e6, inTotal: false }), cc(0, 0, { init: -70000 })], txns: [tx('1', 'expense', 5000, TODAY)], recurs: [rec('pay', 'income', 300000, '2026-03-25'), rec('rent', 'expense', 80000, '2026-04-01')] });
+  const f = fc(); same([f.start, f.days.length, f.days[0].d, f.days.at(-1).d], [995000, 30, '2026-03-16', '2026-04-14']); same(f.start, get('balances().get("a")'));
+  same([f.at['2026-03-24'], f.at['2026-03-25'], f.at['2026-03-31'], f.at['2026-04-01'], f.end], [995000, 1295000, 1295000, 1215000, 1215000]); same(f.items, [['2026-03-25', 'pay', 300000, ''], ['2026-04-01', 'rent', -80000, '']]); same([f.low, f.lowDate], [995000, '2026-03-16']);
+  same(fc(90).items.map(x => x[0]), ['2026-03-25', '2026-04-01', '2026-04-25', '2026-05-01', '2026-05-25', '2026-06-01']); same(fc(90).end, 995000 + 3 * 220000);
+});
+test('เงินล่วงหน้า: รายจ่ายประจำบนบัตรไม่เปลี่ยนยอดวันนั้น แต่บิลบัตรลดยอดที่วันครบกำหนด', () => {
+  const set = (w, txns, recurs = []) => load({ wallets: [bank(), w], txns, recurs });
+  set(cc(5, 25), [swipe(100000, '2026-03-01'), swipe(30000, '2026-03-10')], [rec('sub', 'expense', 9900, '2026-03-20', { wid: 'c' })]); let f = fc(60);
+  same(f.items, [['2026-03-20', 'sub', 0, 'บนบัตร'], ['2026-03-25', 'c', -100000, ''], ['2026-04-20', 'sub', 0, 'บนบัตร'], ['2026-04-25', 'c', -30000, 'ประมาณ']]); same([f.start, f.at['2026-03-20'], f.at['2026-03-25'], f.at['2026-04-25']], [1e6, 1e6, 900000, 870000]);
+  set(cc(25, 10), [swipe(100000, '2026-02-20')]); same(fc().items, [['2026-03-16', 'c', -100000, 'เลยกำหนด']]); set(cc(28, 15), [swipe(100000, '2026-02-20')]); same(fc().items, [['2026-03-16', 'c', -100000, 'ครบกำหนดวันนี้']]);
+  set(cc(0, 0), [swipe(100000, '2026-02-20')]); same(fc().items, [], 'บัตรที่ไม่ได้ตั้งวัน');
+});
+test('เงินล่วงหน้า: บัตรที่มีการโอนเข้าบัตรในรอบเดียวกัน ไม่นับบิลซ้ำ', () => {
+  const T = [swipe(100000, '2026-03-01'), swipe(30000, '2026-03-10')], set = (x, more = [], o) => { load({ wallets: [bank(), cc(5, 25, o)], txns: [...T, ...more], recurs: x ? [rec('p', 'transfer', 100000, '2026-03-20', { wid2: 'c', ...x })] : [] }); return fc(60).items.map(i => i.slice(0, 3)); };
+  same(set({}), [['2026-03-20', 'p', -100000], ['2026-04-20', 'p', -100000]]); same(set({ end: '2026-03-31' }), [['2026-03-20', 'p', -100000], ['2026-04-25', 'c', -30000]], 'จ่ายเฉพาะรอบแรก บิลรอบถัดไปยังนับ');
+  same(set({ start: '2026-03-26', end: '2026-03-31' }).map(x => x[1]), ['c', 'p', 'c'], 'โอนหลังครบกำหนดไม่ใช่การจ่ายรอบนี้'); same(set({ start: '2026-03-10', auto: false, end: '2026-03-31' }), [['2026-03-16', 'p', -100000], ['2026-04-25', 'c', -30000]], 'ครั้งที่ค้างนับเป็นการจ่ายพรุ่งนี้');
+  same(set(null, [pay(40000, '2026-03-18')]), [['2026-03-18', 'p2026-03-1840000', -40000], ['2026-03-25', 'c', -60000], ['2026-04-25', 'c', -30000]], 'จดการจ่ายล่วงหน้าไว้แล้ว'); same(set(null, [pay(110000, '2026-03-18')]).slice(1), [['2026-04-25', 'c', -20000]], 'จ่ายเกินไปตัดรอบถัดไป');
+});
+test('เงินล่วงหน้า: การโอนนับเฉพาะเงินที่เข้าหรือออกจากกระเป๋าที่นับ', () => {
+  const W = [bank(), wallet('b'), wallet('h', { inTotal: false }), wallet('z', { off: true })], one = x => { load({ wallets: W, recurs: [rec('m', 'transfer', 50000, '2026-03-20', x)] }); return fc().end; };
+  same([one({ wid2: 'b' }), one({ wid2: 'h' }), one({ wid: 'h', wid2: 'b' }), one({ wid2: 'z' }), one({ wid: 'h', wid2: 'z' })], [1e6, 950000, 1050000, 950000, 1e6]); load({ wallets: W, recurs: [rec('m', 'expense', 50000, '2026-03-20', { wid: 'h' })] }); same(fc().items, [['2026-03-20', 'm', 0, 'ไม่นับรวม']]);
+});
+test('เงินล่วงหน้า: หนี้ในช่วงนับเท่าที่เหลือ หนี้ที่เลยกำหนดเป็นหมายเหตุ', () => {
+  const lend = (id, dir, amt, back) => [tx(id + 1, dir === 'lend' ? 'expense' : 'income', amt, '2026-02-01', { debtId: id, noReport: true }), ...(back ? [tx(id + 2, dir === 'lend' ? 'income' : 'expense', back, '2026-02-10', { debtId: id, noReport: true })] : [])], debt = (id, dir, due) => ({ id, dir, person: id, due });
+  load({ wallets: [bank()], txns: [...lend('x', 'borrow', 90000, 20000), ...lend('y', 'lend', 40000), ...lend('late', 'borrow', 5000), ...lend('done', 'borrow', 700, 700), ...lend('far', 'borrow', 800), ...lend('none', 'borrow', 900)], debts: [debt('x', 'borrow', '2026-03-20'), debt('y', 'lend', '2026-03-22'), debt('late', 'borrow', '2026-03-10'), debt('done', 'borrow', '2026-03-20'), debt('far', 'borrow', '2026-04-15'), debt('none', 'borrow', null)] });
+  const f = fc(); same(f.items, [['2026-03-20', 'x', -70000, ''], ['2026-03-22', 'y', 40000, 'ถ้าได้คืนตามกำหนด']]); same(f.late.map(x => [x.id, x.left]), [['late', 5000]]); same(f.end, f.start - 30000);
+});
+test('เงินล่วงหน้า: พักไว้หรือสิ้นสุดแล้วไม่นับ และรายการที่ค้างนับที่วันพรุ่งนี้', () => {
+  const one = x => { load({ wallets: [bank()], recurs: [rec('r', 'expense', 1000, '2026-03-20', x)] }); return fc().items; };
+  same(one({ off: true }), []); same(one({ end: '2026-03-19' }), []); same(one({ end: '2026-03-20' }).length, 1); same(one({ start: '2026-01-20', n: 2, end: '2026-03-01' }), []);
+  same(one({ start: '2026-03-10', auto: false }), [['2026-03-16', 'r', -1000, 'ค้าง'], ['2026-04-10', 'r', -1000, '']]); same(one({ start: TODAY, auto: false })[0], ['2026-03-16', 'r', -1000, 'ค้าง'], 'ครบวันนี้แต่ยังไม่จด');
+  same(one({ start: '2026-01-10', auto: false })[0], ['2026-03-16', 'r', -3000, 'ค้าง'], 'ค้างสามครั้ง'); same(get('forecast(30).days[0].items[0]').n, 3); same(one({ start: '2026-01-10', n: 3, auto: false }), [['2026-04-10', 'r', -1000, '']], 'จดหรือข้ามไปแล้ว');
+});
+test('เงินล่วงหน้า: รายการที่จดวันที่ล่วงหน้าไว้แล้วนับด้วย และไม่แก้ข้อมูล', () => {
+  load({ wallets: [bank()], txns: [tx('f', 'expense', 7000, '2026-03-18'), tx('g', 'expense', 7000, '2026-05-01')], recurs: [rec('r', 'expense', 1000, '2026-03-20')] }); const was = get('[S.txns, S.recurs, S.wallets]'); same(fc().items, [['2026-03-18', 'f', -7000, ''], ['2026-03-20', 'r', -1000, '']]); same(get('[S.txns, S.recurs, S.wallets]'), was);
+});
+test('เงินล่วงหน้า: ยอดต่ำสุดเมื่อติดลบกลางช่วง และการหักใช้จ่ายทั่วไป', () => {
+  const R = [rec('big', 'expense', 1200000, '2026-03-20'), rec('pay', 'income', 500000, '2026-03-25')], old = ['2025-12', '2026-01', '2026-02'].flatMap((m, i) => [tx('e' + i, 'expense', 90000, m + '-01'), tx('q' + i, 'expense', 777, m + '-05', { recurId: 'big' }), tx('d' + i, 'expense', 888, m + '-06', { debtId: 'd' })]);
+  load({ wallets: [bank()], recurs: R }); let f = fc(); same([f.low, f.lowDate, f.end], [-200000, '2026-03-20', 300000]); same(get('forecast(30).spend'), 0, 'ข้อมูลไม่ถึงเดือน ไม่หัก');
+  load({ wallets: [bank()], recurs: R, txns: old }); const s = get('dailySpend()'); same(s, 3000, 'ไม่รวมรายการประจำและหนี้'); f = fc(); const g = fc(30, { daily: true }); same([f.spend, f.end], [0, f.start - 700000]); same([g.spend, g.days[0].bal, g.end], [s, g.start - s, f.end - 30 * s]); same([g.low, g.lowDate], [f.start - 1200000 - 9 * s, '2026-03-24']);
+});
+
+// ---------- สรุปทั้งปี ----------
+const Y = (o = {}) => load({ wallets: [bank(), wallet('b')], cats: [mk('car', { name: 'รถ' }), mk('fuel', { name: 'น้ำมัน', parent: 'car' }), mk('food', { name: 'อาหาร' }), ...'uvwx'.split('').map(i => mk(i))], ...o }), ys = y => app('yearSummary', y);
+test('สรุปปี: รับ จ่าย เหลือ และอัตราออม ไม่นับโอนกับรายการที่กันออก ทุกกระเป๋า', () => {
+  Y({ txns: [tx('1', 'income', 100000, '2025-01-01'), tx('2', 'expense', 30000, '2025-12-31', { wid: 'b' }), tx('3', 'transfer', 50000, '2025-05-05', { wid2: 'b' }), tx('4', 'expense', 9999, '2025-05-06', { noReport: true }), tx('5', 'expense', 1, '2024-12-31'), tx('6', 'expense', 2, '2026-01-01')] });
+  const s = ys(2025); same([s.inc, s.exp, s.net, s.rate, s.n, s.partial], [100000, 30000, 70000, .7, 2, false]); same([s.prev.inc, s.prev.exp, s.prev.rate], [0, 1, null]); same(ys(2024).prev, null); same(get('(() => { const { inc, exp } = totals(txIn(period("year", -1))); return [inc, exp]; })()'), [s.inc, s.exp], 'ตรงกับหน้ารายงาน');
+  same([s.months[0].inc, s.months[11].exp, s.months.length], [100000, 30000, 12]);
+});
+test('สรุปปี: หมวดย่อยรวมเข้าหมวดหลัก และแสดง 5 อันดับแรก', () => {
+  Y({ txns: [['fuel', 300], ['car', 200], ['food', 400], ['u', 50], ['v', 30], ['w', 15], ['x', 5]].map(([cid, a], i) => tx('' + i, 'expense', a, '2025-03-0' + (i + 1), { cid })) }); same(ys(2025).cats.map(x => [x.c.id, x.v, x.share]), [['car', 500, .5], ['food', 400, .4], ['u', 50, .05], ['v', 30, .03], ['w', 15, .015]]);
+});
+test('สรุปปี: เดือนที่จ่ายมากสุด น้อยสุด และรายการที่จ่ายมากที่สุด', () => {
+  Y({ txns: [tx('1', 'expense', 500, '2026-01-10', { cid: 'food', note: 'โต๊ะจีน' }), tx('2', 'expense', 400, '2026-01-11'), tx('3', 'expense', 300, '2026-02-02'), tx('4', 'expense', 600, '2026-03-02', { cid: 'fuel', note: 'ถังเต็ม' }), tx('5', 'income', 9e5, '2026-03-02'), tx('6', 'expense', 1, '2026-08-01')] });
+  const s = ys(2026); same([s.most.m, s.most.exp, s.least.m, s.least.exp], [0, 900, 1, 300], 'เดือนที่ยังไม่ถึงไม่นับ'); same(s.top, { id: '4', note: 'ถังเต็ม', cat: 'น้ำมัน', date: '2026-03-02', amt: 600 });
+  Y({ txns: [tx('1', 'expense', 500, '2025-11-10')] }); same([ys(2025).most.m, ys(2025).least], [10, null], 'มีเดือนเดียว ไม่มีน้อยสุด');
+});
+test('สรุปปี: จำนวนวันที่จดและวันติดต่อกันนานสุด นับเฉพาะในปีนั้น', () => {
+  const at = l => { Y({ txns: l.map((d, i) => tx('' + i, 'expense', 1, d)) }); const s = ys(2025); return [s.n, s.days, s.streak]; }, d = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => '2025-02-' + String(a + i).padStart(2, '0'));
+  same(at([...d(1, 3), ...d(5, 9), '2025-02-09']), [9, 8, 5]); same(at(['2025-02-27', '2025-02-28', '2025-03-01']), [3, 3, 3], 'ข้ามเดือน'); same(at(['2024-12-30', '2024-12-31', '2025-01-01']), [1, 1, 1]); same(at([]), [0, 0, 0]);
+});
+test('สรุปปี: ไม่มีรายรับ อัตราออมเป็น null ปีปัจจุบันเทียบช่วงเดียวกันของปีก่อน', () => {
+  Y({ txns: [tx('1', 'expense', 500, '2026-02-10'), tx('2', 'expense', 100, '2025-02-10'), tx('3', 'expense', 9000, '2025-08-10')] }); const s = ys(2026); same([s.rate, s.partial, s.net, s.prev.exp], [null, true, -500, 100]); same(ys(2025).partial, false); same(get('recYears()'), [2026, 2025]); same(get('firstYear()'), 2026);
+});
+test('สรุปปี: การ์ดชวนดูขึ้นเฉพาะ 15 ธ.ค. ถึง 31 ม.ค. เมื่อมี 30 รายการขึ้นไป และเดือนมกราคมเปิดปีก่อน', () => {
+  const l = n => Array.from({ length: n }, (_, i) => tx('' + i, 'expense', 1, '2025-06-01')), at = (d, n = 30, meta = {}) => { Y({ txns: l(n), meta }); const [y, m, n2] = d.split('-').map(Number); run(`globalThis.Day0 = Date; Date = class extends Day0 { constructor(...a) { a.length ? super(...a) : super(${y}, ${m - 1}, ${n2}, 12); } }; memo.clear();`); try { return get('[yearReady(), firstYear()]'); } finally { run('Date = Day0; memo.clear();'); } };
+  same([at('2025-12-14'), at('2025-12-15'), at('2026-01-31'), at('2026-02-01'), at('2025-12-15', 29), at('2026-01-05', 30, { sample: true }), at('2026-01-05', 0)], [[null, 2025], [2025, 2025], [2025, 2025], [null, 2026], [null, 2025], [null, 2025], [null, 2026]]);
+});
+
 // ---------- เลขรุ่นและไฟล์ออฟไลน์ ----------
 const sw = read('sw.js'), FILES = vm.runInNewContext(sw.match(/const FILES = (\[[^\]]*\])/)[1]);
 test('เลขรุ่นใน js/core.js ตรงกับ sw.js', () => same(sw.match(/CACHE = 'luea-kep-([^']+)'/)[1], get('APP.version')));
