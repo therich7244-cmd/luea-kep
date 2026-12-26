@@ -260,17 +260,19 @@ function editCat(id, type = 'expense') {
   const d = $('dialog:last-of-type'), up1 = $('[name=parent]', d); if (up1) up1.onchange = () => { $('#cat-desc', d).hidden = !!up1.value; };
   return p;
 }
+const DOMS = [[0, 'ไม่ระบุ'], ...Array.from({ length: 30 }, (_, i) => [i + 1, `วันที่ ${i + 1}`]), [31, 'สิ้นเดือน']]; // วันตัดรอบและวันครบกำหนดของบัตร
 function editWallet(id) {
   const w = id ? get('wallets', id) : { name: '', kind: 'bank', icon: 'landmark', color: S.wallets.length % COLORS.length, init: 0, inTotal: true, order: S.wallets.length }, bal = id ? balances().get(id) : 0;
-  return formSheet({
+  const p = formSheet({
     title: id ? 'แก้ไขกระเป๋า' : 'กระเป๋าใหม่',
     body: field('ชื่อกระเป๋า', `<span class="cx"><input name="name" maxlength="60" value="${esc(w.name)}" placeholder="เช่น บัญชีเงินเดือน">${clearBtn(1)}</span>`) + field('ชนิด', `<select name="kind">${opts(Object.entries(KINDS).map(([k, v]) => [k, v[0]]), w.kind)}</select>`)
+      + `<div id="w-cyc"${w.kind === 'credit' ? '' : ' hidden'}><div class="two">${field('วันตัดรอบบัญชี', `<select name="cut">${opts(DOMS, w.cut | 0)}</select>`)}${field('วันครบกำหนดชำระ', `<select name="due">${opts(DOMS, w.due | 0)}</select>`)}</div><p class="hint">ดูได้จากใบแจ้งยอดบัตร ใส่ครบทั้งสองวัน แอพจะแยกยอดตามบิลและเตือนก่อนครบกำหนด</p></div>`
       + field(id ? 'ยอดคงเหลือตอนนี้' : 'ยอดตั้งต้น', `<span class="amt-in cx"><i>${esc(S.meta.currency)}</i><input name="bal" inputmode="decimal" autocomplete="off" value="${bal < 0 ? '-' : ''}${bal || id ? num(bal) : ''}" placeholder="0">${clearBtn(1)}</span>`, id ? 'ถ้าแก้ แอพจะปรับยอดตั้งต้นให้ตรงกับยอดจริง' : 'บัตรเครดิตที่มียอดค้าง ให้ใส่ติดลบ เช่น -3500')
       + `<div class="fld"><span>สี</span>${swatches(w.color)}</div><label class="tog"><input type="checkbox" name="inTotal"${w.inTotal ? ' checked' : ''}><i></i><span>นับรวมในเงินทั้งหมด</span></label>${id ? `<label class="tog"><input type="checkbox" name="off"${w.off ? ' checked' : ''}><i></i><span>เก็บเข้ากรุ<small>ซ่อนจากตัวเลือก แต่ประวัติยังอยู่</small></span></label>` : ''}`,
     onSave: async d => {
       const name = val(d, 'name').trim(); if (!name) return bad(d, 'name', 'ใส่ชื่อกระเป๋าก่อน'); const raw = val(d, 'bal').trim(), b = raw ? parseAmount(raw) : 0; if (b == null) return bad(d, 'bal', 'ยอดเงินไม่ถูกต้อง');
       const kind = val(d, 'kind'), off = id ? val(d, 'off') : false; if (off && wallets().filter(x => x.id !== id).length < 1) { toast('ต้องมีกระเป๋าที่ใช้งานอย่างน้อยหนึ่งใบ', { bad: true }); return; }
-      const v = { ...w, id: id || uid(), name, kind, icon: kind === w.kind ? w.icon : KINDS[kind][1], color: +val(d, 'color'), init: id ? w.init + b - bal : b, inTotal: val(d, 'inTotal'), off }; if (off && ui.wallet === id) ui.wallet = 'all'; return await commit([up('wallets', v)], id ? 'แก้ไขกระเป๋าแล้ว' : 'เพิ่มกระเป๋าแล้ว') && v.id;
+      const v = { ...w, id: id || uid(), name, kind, icon: kind === w.kind ? w.icon : KINDS[kind][1], color: +val(d, 'color'), init: id ? w.init + b - bal : b, inTotal: val(d, 'inTotal'), off, ...(kind === 'credit' ? { cut: +val(d, 'cut'), due: +val(d, 'due') } : {}) }; if (off && ui.wallet === id) ui.wallet = 'all'; return await commit([up('wallets', v)], id ? 'แก้ไขกระเป๋าแล้ว' : 'เพิ่มกระเป๋าแล้ว') && v.id;
     },
     del: id && (async () => {
       if (S.wallets.length < 2) { toast('ต้องมีกระเป๋าอย่างน้อยหนึ่งใบ', { bad: true }); return false; }
@@ -278,6 +280,8 @@ function editWallet(id) {
       if (!c) return false; if (ui.wallet === id) ui.wallet = 'all'; return commit([...ts.map(t => rm('txns', t.id)), ...S.recurs.filter(r => r.wid === id || r.wid2 === id).map(r => rm('recurs', r.id)), rm('wallets', id)], 'ลบกระเป๋าแล้ว');
     }),
   });
+  const d = $('dialog:last-of-type'), k = $('[name=kind]', d); k.onchange = () => { $('#w-cyc', d).hidden = k.value !== 'credit'; };
+  return p;
 }
 function editBudget(id) {
   const b = id ? get('budgets', id) : { cids: [], amt: 0, kind: 'month', roll: false, created: today() }; let cids = [...b.cids];

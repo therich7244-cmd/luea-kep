@@ -297,6 +297,87 @@ test('startMemory: มีกระเป๋าให้จด และไม่
   run('DB.db = { transaction() { throw Error("ห้ามเขียน"); } }'); await run('DB.write([up("txns", { id: "1" })])');
 });
 
+// ---------- ตัวจับข้อผิดพลาด ----------
+const ERRS = 'luea-kep-errors', ORIGIN = 'https://test.invalid';
+// จดหนึ่งรายการ msg = ข้อความ, file = ไฟล์จากเหตุการณ์ error, stack = ของ error
+const err = (msg, { name = 'TypeError', stack = '', file = '' } = {}) => run('(m, n, s, f) => { const e = Error(m); e.name = n; e.stack = s; return Guard.note(e, { file: f }); }')(msg, name, stack, file);
+const raw = (msg, file = '') => run('(m, f) => Guard.note(null, { msg: m, file: f })')(msg, file), errs = () => get('Guard.list()');
+test('บันทึกข้อผิดพลาด: เก็บ 20 รายการล่าสุด ตัด origin และตัดข้อความที่ 200 ตัวอักษร', () => {
+  run('Guard.clear()'); for (let i = 0; i < 25; i++) err('ครั้งที่ ' + i); same(errs().length, 20); same([errs()[0].m, errs()[19].m], ['TypeError: ครั้งที่ 5', 'TypeError: ครั้งที่ 24']); same(JSON.parse(mem.get(ERRS)).length, 20);
+  run('Guard.clear()'); same(errs(), []); const at = `${ORIGIN}/js/views.js:10:5`;
+  err(`โหลด ${ORIGIN}/js/a.js ไม่ได้ ` + 'ก'.repeat(400), { file: at, stack: ['TypeError: x', ...Array.from({ length: 9 }, (_, i) => `    at f${i} (${ORIGIN}/js/views.js?v=1:${i}:5)`)].join('\n') });
+  const x = errs()[0]; same(x.m.length, 200); same([x.v, x.r, x.f, x.s.length, x.s[0]], [get('APP.version'), 'overview', 'js/views.js:10:5', 5, 'at f0 (js/views.js:0:5)']); assert.ok(x.t > 0 && !mem.get(ERRS).includes('test.invalid'));
+});
+test('บันทึกข้อผิดพลาด: ข้ามส่วนขยายเบราว์เซอร์ Script error. ResizeObserver และ AbortError', () => {
+  run('Guard.clear()');
+  for (const k of ['chrome', 'moz', 'safari', 'safari-web']) { same(raw('Uncaught Error: x', k + '-extension://abc/a.js:1:2'), false, k); same(err('x', { stack: `Error: x\n    at f (${k}-extension://abc/a.js:1:2)` }), false, k); }
+  same([raw('Script error.'), raw('ResizeObserver loop completed with undelivered notifications.', ORIGIN + '/:0:0'), err('ยกเลิก', { name: 'AbortError' })], [false, false, false]); same(errs(), []);
+  same([raw('Script error.', ORIGIN + '/js/a.js:1:2'), raw('Uncaught Error: จริง', ORIGIN + '/js/a.js:1:2')], [true, true]); same(errs().map(x => x.m), ['Script error.', 'Error: จริง']);
+});
+test('บันทึกข้อผิดพลาด: ไม่เก็บข้อมูลที่ติดมากับข้อความ แต่เก็บชื่อในโค้ด', () => {
+  run('Guard.clear()'); const e = m => { err(m); return errs().pop().m; };
+  for (const m of [`Unexpected token 'ก', ..."note":"กาแฟลับ 6500"... is not valid JSON`, 'ไม่พบ "กาแฟลับ 6500"', "Can't use 'กาแฟลับ 6500'", 'บัญชี ลับ6500@example.com ใช้ไม่ได้']) assert.ok(!/ลับ|6500/.test(e(m)), e(m));
+  same(e("Cannot read properties of null (reading 'name')"), "TypeError: Cannot read properties of null (reading 'name')");
+  for (const v of ['null', 'undefined', '{ amt: 6500 }', '"ข้อความ"', '5']) same(run(`Guard.note(${v})`), true, v); assert.ok(!JSON.stringify(errs()).includes('6500'));
+});
+test('คัดลอกรายละเอียด: มีเลขรุ่น หน้า และข้อผิดพลาด ไม่มี origin ของเว็บ', () => {
+  run('Guard.clear()'); assert.ok(run('Guard.report()').includes('ไม่มีข้อผิดพลาดที่บันทึกไว้')); err(`พัง ${ORIGIN}/x`, { file: ORIGIN + '/js/a.js:1:2', stack: `at f (${ORIGIN}/js/a.js:1:2)` });
+  const s = run('Guard.report()'); for (const w of [get('APP.version'), 'หน้า: overview', 'เบราว์เซอร์: test', 'พัง', 'js/a.js:1:2']) assert.ok(s.includes(w), w); assert.ok(!s.includes('test.invalid'));
+});
+test('บันทึกข้อผิดพลาด: localStorage ใช้ไม่ได้ก็ไม่โยน error ต่อ', () => {
+  run('Guard.clear()'); const ls = box.localStorage, no = () => { throw Error('ปิดไว้'); };
+  try { box.localStorage = { ...ls, setItem: no }; same(err('ก'), true); same(errs().length, 1, 'ยังคัดลอกได้ในรอบนี้'); box.localStorage = { getItem: no, setItem: no, removeItem: no }; same(err('ข'), true); run('Guard.report(); Guard.clear()'); } finally { box.localStorage = ls; }
+  mem.set(ERRS, 'เสีย{'); same(err('ค'), true); mem.set(ERRS, '{"a":1}'); same(err('ง'), true); run('Guard.clear()');
+});
+
+// ---------- รอบบิลบัตรเครดิต ----------
+const cc = (cut, due, x = {}) => wallet('c', { kind: 'credit', cut, due, ...x }), cyc = (at, expr = 'get("wallets", "c")') => get(`cardCycle(${expr}${at ? `, ${JSON.stringify(at)}` : ''})`);
+const swipe = (amt, date, x) => tx('s' + date + amt, 'expense', amt, date, { wid: 'c', ...x }), pay = (amt, date) => tx('p' + date + amt, 'transfer', amt, date, { wid2: 'c' });
+const card = (w, txns = [], x = {}) => load({ wallets: [wallet('a', { init: 1e7 }), w], txns, ...x }), days = at => { const c = cyc(at); return [c.lastCut, c.due]; };
+test('รอบบิล: วันตัดรอบล่าสุดและวันครบกำหนด', () => {
+  card(cc(25, 10), [swipe(100000, '2026-02-20')]); same(days(), ['2026-02-25', '2026-03-10']); same(cyc().state, 'late'); same(cyc('2026-03-10').state, 'open', 'วันครบกำหนดยังไม่เลย');
+  card(cc(5, 25)); same(days(), ['2026-03-05', '2026-03-25']); same(days('2026-03-04'), ['2026-02-05', '2026-02-25']);
+  card(cc(25, 10)); same(days('2026-12-26'), ['2026-12-25', '2027-01-10'], 'ข้ามปี'); same(days('2027-01-15'), ['2026-12-25', '2027-01-10']); card(cc(15, 15)); same(days(), ['2026-03-15', '2026-04-15'], 'วันเดียวกันคือเดือนถัดไป');
+});
+test('รอบบิล: วันที่เกินจำนวนวันของเดือนใช้วันสุดท้าย และวันตัดรอบที่ตรงกับ at นับเป็นรอบนั้น', () => {
+  card(cc(31, 15)); same(days(), ['2026-02-28', '2026-03-15']); same(days('2026-02-28'), ['2026-02-28', '2026-03-15']); same(days('2026-02-27'), ['2026-01-31', '2026-02-15']); same(days('2024-02-29')[0], '2024-02-29'); same(days('2026-03-31')[0], '2026-03-31');
+  card(cc(10, 31)); same(days('2026-02-20'), ['2026-02-10', '2026-02-28']); card(cc(30, 31)); same(days('2026-02-28'), ['2026-02-28', '2026-03-31'], 'วันครบกำหนดต้องอยู่หลังวันตัดรอบเสมอ');
+});
+test('รอบบิล: แยกยอดตามบิลกับยอดที่ยังไม่ตัด', () => {
+  const l = [swipe(100000, '2026-02-25'), swipe(30000, '2026-02-26')]; card(cc(25, 10), l); let c = cyc(); same([c.stmt, c.paid, c.left, c.current, c.state], [100000, 0, 100000, 30000, 'late'], 'รูดวันตัดรอบอยู่ในบิล');
+  card(cc(5, 25), [swipe(100000, '2026-03-01'), swipe(30000, '2026-03-10'), swipe(9900, '2026-03-20')]); c = cyc(); same([c.stmt, c.left, c.current, c.state], [100000, 100000, 30000, 'open'], 'รายการวันอนาคตไม่นับ');
+  card(cc(5, 25, { init: 5000 })); c = cyc(); same([c.stmt, c.left, c.current, c.state], [0, 0, 0, 'paid'], 'ยอดบวกไม่ใช่หนี้');
+});
+test('รอบบิล: จ่ายบางส่วน จ่ายครบ และจ่ายเกิน', () => {
+  for (const [w, d1, d2, st] of [[cc(5, 25), '2026-03-01', '2026-03-10', 'open'], [cc(25, 10), '2026-02-20', '2026-03-01', 'late']]) {
+    const l = [swipe(100000, d1), swipe(30000, d2)]; card(w, [...l, pay(40000, d2)]); let c = cyc(); same([c.paid, c.left, c.current, c.state], [40000, 60000, 30000, st]);
+    card(w, [...l, pay(40000, d2), pay(60000, '2026-03-12')]); c = cyc(); same([c.stmt, c.left, c.current, c.state], [100000, 0, 30000, 'paid']);
+    card(w, [...l, pay(120000, d2)]); c = cyc(); same([c.left, c.current, c.state], [0, 10000, 'paid']);
+  }
+  card(cc(5, 25), [swipe(100000, '2026-03-01'), pay(40000, '2026-03-05')]); same([cyc().stmt, cyc().paid], [60000, 0], 'จ่ายก่อนหรือในวันตัดรอบอยู่ในยอดบิลแล้ว');
+});
+test('รอบบิล: ไม่ได้ตั้งวัน ไม่ใช่บัตร หรืออยู่ในกรุ ได้ null และไม่เตือน', () => {
+  const l = [swipe(100000, '2026-03-01')], due = () => get('cardDue().map(x => [x.w.id, x.d, x.c.left])');
+  for (const w of [cc(0, 0), cc(5, 0), cc(0, 25), cc(undefined, undefined), cc(5, 25, { kind: 'bank' }), cc(5, 25, { off: true })]) { card(w, l); same(cyc(), null); same(due(), []); } same(cyc(null, 'undefined'), null);
+  card(cc(5, 25), l); same(due(), [['c', '2026-03-25', 100000]]); card(cc(5, 30), l); same(due(), [], 'เกิน 14 วัน'); card(cc(5, 29), l); same(due().length, 1, 'ครบ 14 วันพอดี');
+  card(cc(5, 25), [...l, pay(100000, '2026-03-06')]); same(due(), []); card(cc(25, 10), [swipe(100000, '2026-02-20')]); same(due(), [['c', '2026-03-10', 100000]], 'เลยกำหนดยังเตือน');
+});
+test('รอบบิล: มีรายการประจำโอนเข้าบัตรในรอบเดียวกัน ไม่เตือนซ้ำ', () => {
+  const n = x => { card(cc(5, 25), [swipe(100000, '2026-03-01')], { recurs: [recur({ type: 'transfer', wid2: 'c', start: '2026-03-20', ...x })] }); return get('cardDue().length'); };
+  same(n(), 0); same(n({ start: '2026-03-25' }), 0); same(n({ start: '2026-03-26' }), 1, 'หลังวันครบกำหนด'); same(n({ off: true }), 1); same(n({ wid2: 'b' }), 1); same(n({ type: 'expense', wid2: null, wid: 'c' }), 1); same(n({ start: '2026-02-20' }), 1, 'ค้างมาจากรอบก่อน');
+});
+test('cleanData: เก็บวันตัดรอบและวันครบกำหนด จำกัด 0 ถึง 31 และไม่เติมคีย์ที่ไม่มี', () => {
+  const c = d => { const w = app('cleanData', { wallets: [{ id: 'c', name: 'บัตร', kind: 'credit', ...d }] }).wallets[0]; return ['cut', 'due'].map(k => k in w ? w[k] : '-'); };
+  same([c({ cut: 25, due: 10 }), c({ cut: 0, due: 0 }), c({ cut: 99, due: -4 }), c({ cut: 5.7, due: 31 }), c({}), c({ cut: '25', due: null }), c({ cut: 5 })], [[25, 10], [0, 0], [31, 0], [5, 31], ['-', '-'], ['-', '-'], [5, '-']]);
+});
+test('ซิงก์รุ่นเก่า: บัตรที่ไม่มีคีย์ cut และ due ไม่ลบค่าเดิม แต่ 0 ที่ผู้ใช้ตั้งเองมีผล', () => {
+  const W = (mt, x) => wallet('c', { kind: 'credit', mt, ...x }), set = { cut: 25, due: 10 }, off = { cut: 0, due: 0 }, at = () => get('S.wallets'), ops = w => app('mergeOps', { data: { wallets: [w] }, dels: {} });
+  load({ wallets: [W(10, set)] }); merge({ wallets: [W(20, { name: 'ใหม่' })] }); same(at(), [W(20, { name: 'ใหม่', ...set })]); same(ops(W(20, { name: 'ใหม่' })), []);
+  load({ wallets: [W(20)] }); merge({ wallets: [W(10, set)] }); same(at(), [W(20, set)], 'ในเครื่องใหม่กว่าแต่ไม่มีคีย์');
+  load({ wallets: [W(10, set)] }); merge({ wallets: [W(20, off)] }); same(at(), [W(20, off)]); same(ops(W(10, set)), [], 'ค่าเก่าไม่กลับมา');
+  merge({ wallets: [W(30)] }); same(at(), [W(30, off)], 'เครื่องเก่าแก้ต่อ 0 ยังอยู่'); same(ops(W(10, set)), [], 'ค่าเก่าจากเครื่องที่สามไม่กลับมา');
+});
+
 // ---------- เลขรุ่นและไฟล์ออฟไลน์ ----------
 const sw = read('sw.js'), FILES = vm.runInNewContext(sw.match(/const FILES = (\[[^\]]*\])/)[1]);
 test('เลขรุ่นใน js/core.js ตรงกับ sw.js', () => same(sw.match(/CACHE = 'luea-kep-([^']+)'/)[1], get('APP.version')));
