@@ -54,7 +54,7 @@ function managePhotos() {
   };
   managePhotos.draw = draw; draw();
 }
-// เปิดซิงก์อยู่: คืนรูปด้วย id ใหม่ เพราะอีกเครื่องอาจรับการลบ id เดิมไปแล้ว ซิงก์รอบหน้ารูปจะถูกลบซ้ำ
+// ใช้กับการเลิกทำทุกแบบ ดู undo() ใน js/data.js  เปิดซิงก์อยู่: คืนรูปด้วย id ใหม่ เพราะอีกเครื่องอาจรับการลบ id เดิมไปแล้ว ซิงก์รอบหน้ารูปจะถูกลบซ้ำ
 const picBack = ops => { const m = new Map(ops.filter(o => o.s === 'files' && o.v).map(o => [o.id, uid()])); return ops.map(o => o.s === 'files' && o.v ? up('files', { ...o.v, id: m.get(o.id) }) : o.s === 'txns' && m.has(o.v?.fileId) ? up('txns', { ...o.v, fileId: m.get(o.v.fileId) }) : o); };
 // เลิกทำแบบเดียวกับที่อื่น แล้ววาดแผ่นที่เปิดค้างอยู่ใหม่
-async function undoPhotos() { $('#toast').hidden = true; if (undoOps && SY.on()) undoOps = picBack(undoOps); await undo(); managePhotos.draw?.(); }
+async function undoPhotos() { $('#toast').hidden = true; await undo(); managePhotos.draw?.(); }

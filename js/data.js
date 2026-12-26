@@ -174,7 +174,7 @@ async function commit(ops, msg, { undo = true, merge = false } = {}) {
 const setMeta = (o, msg) => commit([{ s: 'meta', id: 'app', v: { ...S.meta, ...o, ...(SHARED.some(k => k in o) ? { mt: Math.max(Date.now(), (S.meta.mt || 0) + 1) } : {}) } }], msg, { undo: false });
 async function undo() {
   if (!undoOps) return;
-  const o = undoOps; undoOps = null;
+  const o = SY.on() ? picBack(undoOps) : undoOps; undoOps = null; // รูปที่กลับมาใช้ id ใหม่ (js/photos.js)
   await commit(o, 'เลิกทำแล้ว', { undo: false });
 }
 async function loadAll() {
