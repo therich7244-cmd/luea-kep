@@ -145,6 +145,7 @@ function txForm(init = {}) {
       <div id="tx-cats"></div>
       <label class="note cx"><span class="sr">บันทึก</span>${icon('pencil')}<input id="tx-note" maxlength="500" list="tx-notes" autocomplete="off" placeholder="บันทึก เช่น ข้าวมันไก่ #ทริปเชียงใหม่">${clearBtn(1)}</label><datalist id="tx-notes"></datalist>
       <div id="tx-meta" class="chips"></div>
+      <label class="tog" id="tx-cl"><input type="checkbox" id="tx-claim"><i></i><span>รอเบิกคืน<small>จ่ายแทนไปก่อน ดูยอดได้ที่หน้า “รอเบิก”</small></span></label>
       <details class="more"${f.noReport || photo || f.rep ? ' open' : ''}><summary>ตัวเลือกเพิ่มเติม ${icon('chevron-down')}</summary>
         <div id="tx-photo"></div>${f.debtId ? '' : `<button type="button" class="btn" id="tx-split">${icon('scissors')}แยกบิลเป็นหลายหมวด</button>`}
         ${f.id ? '' : field('ทำซ้ำอัตโนมัติ', `<select id="tx-rep">${opts([['', 'ไม่ทำซ้ำ'], ['day', 'ทุกวัน'], ['week', 'ทุกสัปดาห์'], ['month', 'ทุกเดือน'], ['year', 'ทุกปี']], f.rep)}</select>`)}
@@ -206,12 +207,15 @@ function txForm(init = {}) {
       save(); drawAll(); el.scrollLeft = left; amt.focus(); if (!touch) amt.select();
     });
   };
-  const drawAll = () => { drawTop(); drawType(); drawCats(); drawMeta(); drawFx(); const s = $('#tx-split', d); if (s) s.hidden = f.type === 'transfer'; };
+  // รอเบิกคืน: สวิตช์ตรงกับแท็ก #รอเบิก ในบันทึกเสมอ (js/claims.js)
+  const claim = $('#tx-claim', d), drawClaim = () => { $('#tx-cl', d).hidden = f.type !== 'expense' || !!f.debtId; claim.checked = hasTag(f.note, WAIT); };
+  claim.onchange = () => { const n = claim.checked ? addTag(f.note, WAIT) : dropTag(f.note, WAIT); if (n.length > 500) toast('บันทึกยาวเกินไป ย่อข้อความก่อน แล้วเปิดรอเบิกคืนอีกครั้ง', { bad: true }); else f.note = note.value = n; drawClaim(); save(); };
+  const drawAll = () => { drawClaim(); drawTop(); drawType(); drawCats(); drawMeta(); drawFx(); const s = $('#tx-split', d); if (s) s.hidden = f.type === 'transfer'; };
   const guess = () => { if (touched || f.type === 'transfer') return; const g = guessCat(f.note, f.type); f.cid = g?.id || null; };
   amt.value = f.x; note.value = f.note; eq(); drawAll(); drawPhoto(); wantRate(); $('#tx-split', d)?.addEventListener('click', split);
-  $('#tx-notes', d).innerHTML = [...new Set(sorted().slice(0, 600).map(t => t.note).filter(Boolean))].slice(0, 60).map(n => `<option value="${esc(n)}">`).join('');
+  $('#tx-notes', d).innerHTML = [...new Set(sorted().slice(0, 600).map(t => freshNote(t.note)).filter(Boolean))].slice(0, 60).map(n => `<option value="${esc(n)}">`).join('');
   amt.oninput = () => { amt.value = typedAmt(amt.value); f.x = amt.value; f.fxb = null; eq(); drawFx(); save(); };
-  note.oninput = () => { f.note = note.value; const b = f.cid; guess(); if (b !== f.cid) drawCats(); save(); };
+  note.oninput = () => { f.note = note.value; drawClaim(); const b = f.cid; guess(); if (b !== f.cid) drawCats(); save(); };
   if (touch) { amt.onfocus = amt.onclick = () => { pad.hidden = false; }; note.onfocus = () => { pad.hidden = true; }; }
   pad.onpointerdown = e => e.preventDefault(); // คงโฟกัสไว้ที่ช่องจำนวนเงิน
   pad.onclick = e => { const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return; const op = /[+−×÷]$/; if (k === '⌫') amt.value = amt.value.slice(0, -1); else if ('+−×÷'.includes(k)) amt.value = amt.value ? amt.value.replace(op, '') + k : ''; else if (k !== '.' || !/\.\d*$/.test(amt.value)) amt.value += k; amt.oninput(); };

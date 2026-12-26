@@ -1,6 +1,6 @@
 // เมนูด่วนของรายการ: แตะค้าง กดเมาส์ค้าง หรือคลิกขวา ที่แถวใดก็ได้ที่แตะแล้วเปิดแก้ไขรายการ (data-act="tx")
 'use strict';
-const dupTx = t => txForm({ ...t, id: undefined, fileId: null, recurId: null, date: today(), x: num(t.amt).replace(/,/g, '') });
+const dupTx = t => txForm({ ...t, note: freshNote(t.note), id: undefined, fileId: null, recurId: null, date: today(), x: num(t.amt).replace(/,/g, '') });
 async function moveCat(id) {
   const t = get('txns', id); if (!t) return; const cid = await pickCat({ type: t.type, cur: t.cid }), now = get('txns', id); if (!cid || !now || cid === now.cid) return;
   const l = learnWord(now.note, cid); commit([up('txns', { ...now, cid, updated: Date.now() }), ...l.ops], `ย้ายไปหมวด${get('cats', cid).name}แล้ว` + (l.word ? ` จำคำว่า “${l.word}” ไว้ด้วย` : ''));

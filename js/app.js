@@ -39,6 +39,7 @@ A.install = async () => { if (!installEvt) return; installEvt.prompt(); await in
 
 C.theme = v => setMeta({ theme: v }); C.year = v => setMeta({ year: v }); C.currency = v => { setMeta({ currency: v }); if (FX.trip() || FX.recent().length) FX.want(); }; C.monthStart = v => setMeta({ monthStart: +v }); C.weekStart = v => setMeta({ weekStart: +v });
 
+V.claims = claimsPage; C.claimPick = claimPick; A.claimAll = claimAll; A.claimTab = claimShow; A.claimMore = claimMore; A.claimGot = claimGot; // js/claims.js
 A.photos = managePhotos; A.photoUndo = undoPhotos; // js/photos.js
 
 // ---------- ข้อมูล ----------
