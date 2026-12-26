@@ -561,6 +561,46 @@ test('แถบบนหน้าภาพรวม: ขึ้นทีละแ
   same(ids(), ['id="nudge-bar"']); run("store.set('nudgeOff', today())"); same(ids(), ['id="recap-bar"']); run("store.set('recapOff', '2026-02-01')"); same(ids(), null);
 })));
 
+// ---------- ส่งเข้าปฏิทิน ----------
+// อ่านไฟล์กลับ: ต่อบรรทัดที่พับไว้ แล้วแยกเป็นเหตุการณ์ละรายการ { ชื่อช่อง: ค่า }
+const ics = (items, o) => app('makeIcs', items, o), events = s => s.replace(/\r\n /g, '').split('BEGIN:VEVENT\r\n').slice(1).map(e => Object.fromEntries(e.split('\r\n').filter(l => l.includes(':')).map(l => [l.slice(0, l.indexOf(':')).split(';')[0], l.slice(l.indexOf(':') + 1)])));
+const plan = (id, freq, start, x = {}) => recur({ id, freq, start, amt: 750000, note: 'ค่าห้อง', ...x }), visa = (x = {}) => wallet('v', { kind: 'credit', name: 'บัตรทดสอบ', cut: 20, due: 5, ...x });
+test('ปฏิทิน: หัวไฟล์ วันของเหตุการณ์ และกฎซ้ำของทุกความถี่', () => {
+  real([]); const f = ics([plan('m', 'month', '2026-04-05')]), [e] = events(f);
+  assert.ok(f.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:') && f.includes('\r\nCALSCALE:GREGORIAN\r\n') && f.endsWith('\r\nEND:VCALENDAR\r\n'));
+  assert.ok(f.includes('DTSTART;VALUE=DATE:20260405\r\nDTEND;VALUE=DATE:20260406\r\n')); same([e.UID, e.DTSTAMP, e.RRULE, e.SUMMARY], ['r-m@luea-kep', '20260315T050000Z', 'FREQ=MONTHLY', 'จ่าย ค่าห้อง']);
+  const rule = (...a) => { const [x] = events(ics([plan('x', ...a)])); return [x.DTSTART, x.RRULE]; };
+  same(rule('week', '2026-03-20', { every: 2 }), ['20260320', 'FREQ=WEEKLY;INTERVAL=2']); same(rule('day', '2026-03-20', { every: 3, end: '2026-12-31' }), ['20260320', 'FREQ=DAILY;INTERVAL=3;UNTIL=20261231']); same(rule('year', '2026-12-31'), ['20261231', 'FREQ=YEARLY']);
+  same(rule('month', '2026-01-31', { n: 1 }), ['20260228', 'FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1'], 'วันที่ 31 เริ่มที่ครั้งถัดไป'); same(rule('month', '2026-04-30')[1], 'FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1'); same(rule('month', '2026-03-29')[1], 'FREQ=MONTHLY;BYMONTHDAY=28,29;BYSETPOS=-1'); same(rule('month', '2026-03-28')[1], 'FREQ=MONTHLY');
+  same(rule('year', '2024-02-29', { n: 3 }), ['20270228', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1']);
+});
+test('ปฏิทิน: ข้ามรายการที่พักไว้หรือสิ้นสุดแล้ว และชื่อตามประเภท', () => {
+  real([]); same(events(ics([plan('1', 'month', '2026-04-05', { off: true }), plan('2', 'month', '2026-04-05', { end: '2026-04-01' }), plan('3', 'month', '2026-04-05', { type: 'income', note: '', cid: 'salary' }), plan('4', 'month', '2026-04-05', { type: 'transfer', note: 'เก็บออม', wid2: 'b' }), plan('5', 'month', '2026-04-05', { note: '', cid: 'home' })])).map(e => e.SUMMARY), ['รับ เงินเดือน', 'โอน เก็บออม', 'จ่าย บ้านและค่าเช่า']);
+});
+test('ปฏิทิน: ยอดเงินใส่เฉพาะเมื่อเลือก สกุลอื่นใช้ยอดเดิม และไม่มีข้อมูลกระเป๋า', () => {
+  real([], { hide: true }, { wallets: [wallet('a', { name: 'บัญชีลับ', init: 98765400 })] }); const l = [plan('1', 'month', '2026-04-05'), plan('2', 'month', '2026-04-05', { fx: { c: 'JPY', a: 120000, r: .22 }, note: 'ค่าเกม' })], off = ics(l), on = ics(l, { amounts: true });
+  assert.ok(!/7,?500|฿|1,?200|JPY/.test(off.replace(/\\/g, ''))); same(events(on).map(e => e.SUMMARY), ['จ่าย ค่าห้อง ฿7\\,500', 'จ่าย ค่าเกม 1\\,200 JPY']); assert.ok(!/บัญชีลับ|987/.test(off + on));
+});
+test('ปฏิทิน: บัตรเครดิตรายเดือนตามวันครบกำหนดถัดไป ไม่มียอดเงิน', () => {
+  const one = (x, l = []) => { real(l, {}, { wallets: [wallet('a'), visa(x)] }); const [e] = events(ics([visa(x)], { amounts: true })); return e && [e.UID, e.DTSTART, e.RRULE, e.SUMMARY]; };
+  same(one({}, [tx('1', 'expense', 123400, '2026-02-10', { wid: 'v' })]), ['card-v@luea-kep', '20260405', 'FREQ=MONTHLY', 'จ่ายบิล บัตรทดสอบ'], 'เลยวันที่ 5 มี.ค. แล้ว ใช้เดือนถัดไป'); same(one({ due: 25 }).slice(1, 3), ['20260325', 'FREQ=MONTHLY']); same(one({ due: 15 })[1], '20260315', 'ครบกำหนดวันนี้');
+  same(one({ cut: 5, due: 31 }).slice(1, 3), ['20260331', 'FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1']); same(one({ due: 0 }), undefined); same(one({ off: true }), undefined);
+});
+test('ปฏิทิน: เตือนสามแบบ', () => {
+  real([]); const t = alarm => { const f = ics([plan('1', 'month', '2026-04-05')], { alarm }); return [events(f)[0].TRIGGER, f.split('BEGIN:VALARM').length - 1, f.includes('ACTION:DISPLAY\r\nDESCRIPTION:จ่าย ค่าห้อง\r\n')]; };
+  same([t('before'), t('morning'), t('none')], [['-PT15H', 1, true], ['PT8H', 1, true], [undefined, 0, false]]); same(events(ics([plan('1', 'month', '2026-04-05')]))[0].TRIGGER, '-PT15H', 'ค่าเริ่มต้น');
+});
+test('ปฏิทิน: escape อักขระพิเศษ พับบรรทัดไม่เกิน 75 ไบต์โดยไม่ตัดกลางตัวอักษร และ UID ไม่ซ้ำ', () => {
+  const note = 'ก,ข;ค\\ง\r\nจ\nBEGIN:VEVENT ' + 'ค่าน้ำค่าไฟที่บ้าน🏠'.repeat(20); real([], {}, { wallets: [wallet('a'), visa()] }); const f = ics([plan('1', 'month', '2026-04-05', { note }), plan('2', 'week', '2026-04-05', { note: 'ab' + note }), plan('v', 'month', '2026-04-05'), visa()]), E = events(f);
+  assert.ok(E[0].SUMMARY.startsWith('จ่าย ก\\,ข\\;ค\\\\ง\\nจ\\nBEGIN:VEVENT ')); same(E[0].SUMMARY.replace(/\\n/g, '\n').replace(/\\(.)/g, '$1'), 'จ่าย ' + note.replace('\r\n', '\n'));
+  same(f.replace(/\r\n/g, '').match(/[\r\n]/), null, 'ทุกบรรทัดลงท้ายด้วย CRLF'); assert.ok(f.endsWith('\r\n')); const L = f.split('\r\n');
+  assert.ok(L.every(l => Buffer.byteLength(l) <= 75 && Buffer.from(l).toString() === l && !/[\ud800-\udbff]$|^ ?[\udc00-\udfff]/.test(l))); assert.ok(L.some(l => l.startsWith(' ') && Buffer.byteLength(l) > 72)); same(new Set(E.map(e => e.UID)).size, 4);
+});
+test('ปฏิทิน: ปุ่มขึ้นเมื่อมีรายการประจำที่ยังใช้ หรือมีบัตรที่ตั้งวันแล้ว', () => {
+  const b = x => { real([], {}, x); return !!get('icsBtn()'); };
+  same([b({}), b({ recurs: [plan('1', 'month', '2026-04-05', { off: true })] }), b({ recurs: [plan('1', 'month', '2026-04-05')] }), b({ wallets: [visa()] }), b({ wallets: [visa({ due: 0 })] })], [false, false, true, true, false]);
+});
+
 // ---------- มีอะไรใหม่ ----------
 test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
   for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }
