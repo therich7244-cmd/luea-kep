@@ -604,8 +604,8 @@ test('ปฏิทิน: ปุ่มขึ้นเมื่อมีราย
 // ---------- ลืมรหัสล็อก ----------
 const MAIL = 'Somchai@Example.com';
 // จำลองคำตอบของ Google: mail = บัญชีที่ผู้ใช้เลือก หรือ Error  คืนผลของการยืนยัน พร้อมสถานะหลังจบ
-const recover = async (mail, rec = { on: true, email: MAIL }, open = true) => {
-  load({ wallets: [wallet('a')], txns: [tx('1', 'expense', 100, TODAY)], meta: { pin: { salt: 's', hash: 'h' } } });
+const recover = async (mail, rec = { on: true, email: MAIL }, open = true, google = true) => {
+  load({ wallets: [wallet('a')], txns: [tx('1', 'expense', 100, TODAY)], meta: { pin: { salt: 's', hash: 'h', google } } });
   return plain(await run(`(async (mail, rec, open) => {
     const keep = [GD.login, GD.email, GD.can], log = []; DB.memory = true; SY.rec = rec; GD.tok = 'old'; GD.exp = Date.now() + 9e5; GD.can = () => true;
     GD.login = async (...a) => { log.push(['login', ...a]); if (mail === 'closed') throw Error('closed'); return { tok: 'new', exp: Date.now() + 1e6 }; }; GD.email = async t => { log.push(['email', t]); return mail; };
@@ -627,8 +627,33 @@ test('ลืมรหัส: บัญชีเดียวกันปิดร
   same(await recover('somchai@example.com'), { err: null, pin: false, tok: 'new', log: [['login', null, true], ['email', 'new']], n: 1 });
 });
 test('ลืมรหัส: บัญชีอื่น ยกเลิก ปิดหน้าต่างไปแล้ว หรือไม่ได้ตั้งซิงก์ ไม่ปลดล็อก และไม่แตะ token ของการซิงก์', async () => {
-  for (const [a, err] of [[['other@example.com'], 'other'], [[''], 'other'], [['closed'], 'closed'], [[MAIL, undefined, false], 'left'], [[MAIL, null], 'other'], [[MAIL, { on: true }], 'other']]) { const r = await recover(...a); same([r.err, r.pin, r.tok, r.n], [err, true, 'old', 1], err); }
+  for (const [a, err] of [[['other@example.com'], 'other'], [[''], 'other'], [['closed'], 'closed'], [[MAIL, undefined, false], 'left'], [[MAIL, null], 'off'], [[MAIL, { on: true }], 'off']]) { const r = await recover(...a); same([r.err, r.pin, r.tok, r.n], [err, true, 'old', 1], err); }
 });
+test('กู้ด้วย Google: สวิตช์ปิดอยู่ recoverPin โยน error ก่อนถาม Google และไม่ปิดรหัส', async () => {
+  for (const g of [null, false, 'true', 1]) { const r = await recover(MAIL, undefined, true, g); same([r.err, r.pin, r.tok, r.log], ['off', true, 'old', []], String(g)); }
+});
+// f ทำงานในเครื่องที่ตั้งซิงก์ (rec) และตั้งรหัส 2468 ด้วย newPin แล้ว
+const withPin = async (code, rec = { on: true, email: MAIL }) => { load({ wallets: [wallet('a')] }); return plain(await run(`(async rec => { const can = GD.can, t = toast; toast = () => {}; globalThis.render = () => {}; GD.can = () => true; DB.memory = true; SY.rec = rec; try { await setMeta({ pin: await newPin('2468') }); return await (async () => { ${code} })(); } finally { GD.can = can; toast = t; clearTimeout(SY.t); DB.memory = false; SY.rec = null; } })`)(rec && run(`(${JSON.stringify(rec)})`))); };
+test('กู้ด้วย Google: ตั้งรหัสใหม่แล้วสวิตช์ปิด และแสดงทาง Google เฉพาะเมื่อเปิดสวิตช์และตั้งซิงก์แล้ว', async () => {
+  same(await withPin('return [Object.keys(S.meta.pin).sort(), googleWay()];'), [['hash', 'salt'], false]); const on = 'S.meta.pin.google = true; return googleWay();';
+  same([await withPin(on), await withPin(on, null), await withPin(on, { on: true }), await withPin(on, { on: true, email: '' })], [true, false, false, false]);
+});
+test('กู้ด้วย Google: เปิดสวิตช์ต้องใส่รหัสถูกและตั้งซิงก์แล้ว ปิดได้โดยไม่ใช้รหัส', async () => {
+  same(await withPin("const old = { ...S.meta.pin }, a = await googleOn('1111'), b = 'google' in S.meta.pin, c = await googleOn(''), d = await googleOn('2468'), e = S.meta.pin.google, f = S.meta.pin.salt === old.salt && S.meta.pin.hash === old.hash && await pinOk('2468'); await googleOff(); return [a, b, c, d, e, f, 'google' in S.meta.pin, await pinOk('2468')];"), [false, false, false, true, true, true, false, true]);
+  same(await withPin("return [await googleOn('2468'), 'google' in S.meta.pin];", null), [false, false]);
+});
+test('กู้ด้วย Google: ปิดรหัส กู้รหัส หรือตั้งรหัสใหม่ สวิตช์หายไปด้วย', async () => {
+  same(await withPin("await googleOn('2468'); await setMeta({ pin: null }); const a = googleWay(); await setMeta({ pin: await newPin('1357') }); return [a, googleWay(), 'google' in S.meta.pin];"), [false, false, false]);
+  same(await withPin("await googleOn('2468'); const k = [GD.login, GD.email]; GD.login = async () => ({ tok: 'n', exp: 0 }); GD.email = async () => SY.rec.email; await recoverPin(); [GD.login, GD.email] = k; GD.tok = null; return S.meta.pin;"), null);
+});
+test('กู้ด้วย Google: ค่าสวิตช์ไม่อยู่ในไฟล์สำรองและไม่ซิงก์', async () => {
+  const [b, s] = await withPin("await googleOn('2468'); return [await makeBackup(''), JSON.stringify(snapshot())];"); for (const x of [b, s]) assert.ok(typeof x === 'string' && x.length > 50 && !/"(pin|google|salt|hash)"/.test(x));
+});
+test('กู้ด้วย Google: การ์ดในหน้าตั้งค่ากดได้เฉพาะเครื่องที่ตั้งซิงก์ และมีคำเตือน', async () => {
+  const a = await withPin('return pinSwitch();'), b = await withPin('return pinSwitch();', null), c = await withPin("await googleOn('2468'); return pinSwitch();"); const f = h => [/ checked/.test(h), / disabled/.test(h), h.includes('ต้องเปิดซิงก์ด้วยบัญชี Google ก่อน'), h.includes('เข้า Google ค้างไว้')];
+  same([f(a), f(b), f(c)], [[false, false, false, true], [false, true, true, true], [true, false, false, true]]);
+});
+test('คู่มือ: หัวข้อรหัสล็อกบอกวิธีกู้ด้วยบัญชี Google', () => { const h = get('HELP()').find(x => x[0] === 'install')[3]; for (const w of ['รหัสล็อก', 'ยืนยันด้วยบัญชี Google', 'หน้าตั้งค่า', 'ค้างไว้']) assert.ok(h.includes(w), w); });
 test('ลืมรหัส: GD.login แบบยืนยันเปิดหน้าเลือกบัญชีและไม่เก็บ token ส่วนการซิงก์ขอแบบเดิม', async () => {
   const r = plain(await run(`(async () => {
     const asked = []; self.google = { accounts: { oauth2: { hasGrantedAllScopes: () => true, initTokenClient: c => ({ requestAccessToken() { asked.push([c.prompt, c.login_hint || null]); c.callback({ access_token: 't' + asked.length, expires_in: 3600 }); } }) } } };
