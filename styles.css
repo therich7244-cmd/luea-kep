@@ -200,4 +200,4 @@ dialog{border:0;padding:0;color:inherit}.sheet{background:var(--card);width:100%
 @media(max-width:374px){.hero-in.mid .hero-l{display:contents}.hero-in.mid :is(.lbl,.total){grid-column:1/-1}.hero-in.mid .total{margin-top:-12px}.top .logo{font-size:18px;gap:6px}.top #wal-btn{padding-inline:8px;gap:4px}#wal-btn>.i:first-child{display:none}}
 @media(max-width:400px){.card>header:has(.avg){grid-template-columns:minmax(0,1fr);gap:4px}.card>header .avg{grid-area:auto}#tx-fx .two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:359px){.cal-h{flex-wrap:wrap}.cal-h #cal-y{order:1;flex:1 1 100%}.cal-t{padding:6px}#cal-b{gap:8px}}
-@media(max-width:899px){.selbar{position:fixed;inset-inline:max(16px,calc(50vw - 380px));margin:0}.main:has(.selbar){padding-bottom:calc(200px + var(--sb))}.selbar .grow{flex:1 1 110px}}
+@media(max-width:899px){.selbar{position:fixed;inset-inline:max(16px,calc(50vw - 380px));margin:0}.main:has(.selbar){padding-bottom:calc(200px + var(--sb))}body:has(.selbar) #toast{bottom:calc(262px + var(--sb) + var(--eb,0px))}body:has(.clm+.selbar,.clm~.selbar) #toast{bottom:calc(190px + var(--sb) + var(--eb,0px))}.selbar .grow{flex:1 1 110px}}
