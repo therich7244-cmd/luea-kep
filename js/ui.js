@@ -140,7 +140,7 @@ function txForm(init = {}) {
     foot: `${f.id ? '' : '<button class="btn" id="tx-more">บันทึกและจดต่อ</button>'}<button class="btn pri" id="tx-ok">${icon('check')}บันทึก</button>`,
   });
   const amt = $('#tx-amt', d), note = $('#tx-note', d), pad = $('#tx-pad', d);
-  const eq = () => { const v = calc(amt.value), op = /[+\-−×÷*/]/.test(amt.value.slice(1)); $('#tx-eq', d).textContent = op && v != null ? '= ' + num(v) : ''; };
+  const eq = () => { const v = calc(amt.value), op = /[+\-−×÷*/kก-๙]/i.test(amt.value.slice(1)); $('#tx-eq', d).textContent = op && v != null ? '= ' + num(v) : ''; };
   // ---- สกุลเงิน ----
   const rate = () => f.rate || FX.peek(f.cur, f.date).r, baseAmt = v => f.cur ? f.fxb || FX.conv(v, rate()) : v; let fxOpen = false;
   const drawFx = () => {
@@ -198,7 +198,7 @@ function txForm(init = {}) {
   const guess = () => { if (touched || f.type === 'transfer') return; const g = guessCat(f.note, f.type); f.cid = g?.id || null; };
   amt.value = f.x; note.value = f.note; eq(); drawAll(); drawPhoto(); wantRate(); $('#tx-split', d)?.addEventListener('click', split);
   $('#tx-notes', d).innerHTML = [...new Set(sorted().slice(0, 600).map(t => t.note).filter(Boolean))].slice(0, 60).map(n => `<option value="${esc(n)}">`).join('');
-  amt.oninput = () => { amt.value = thaiDigits(amt.value).replace(/[^\d.,+\-−×÷*/]/g, ''); f.x = amt.value; f.fxb = null; eq(); drawFx(); save(); };
+  amt.oninput = () => { amt.value = typedAmt(amt.value); f.x = amt.value; f.fxb = null; eq(); drawFx(); save(); };
   note.oninput = () => { f.note = note.value; const b = f.cid; guess(); if (b !== f.cid) drawCats(); save(); };
   if (touch) { amt.onfocus = amt.onclick = () => { pad.hidden = false; }; note.onfocus = () => { pad.hidden = true; }; }
   pad.onpointerdown = e => e.preventDefault(); // คงโฟกัสไว้ที่ช่องจำนวนเงิน

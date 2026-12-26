@@ -31,22 +31,27 @@ const compact = v => {
   return s + (a >= 1e6 ? t(a / 1e6) + 'M' : a >= 1e4 ? t(a / 1e3) + 'K' : nf0.format(a));
 };
 const thaiDigits = s => String(s).replace(/[๐-๙]/g, d => '๐๑๒๓๔๕๖๗๘๙'.indexOf(d));
-// อ่านจำนวนเงินจากข้อความ เช่น "1,234.50", "(500)", "฿ -20" -> สตางค์ หรือ null
+// หน่วยที่ต่อท้ายตัวเลขได้ (คูณแบบเดียวกับช่องจดเร็วใน js/quick.js)  k ต้องไม่มีตัวอักษรตามหลัง เช่น kg
+const AMT_UNIT = { k: 1e3, พัน: 1e3, หมื่น: 1e4, แสน: 1e5, ล้าน: 1e6 }, UNIT_RE = 'k(?![a-z])|พัน|หมื่น|แสน|ล้าน';
+const AMT_TAIL = new RegExp(`^([^\\p{L}\\p{N}]*\\d[\\d.,]*)\\s*(${UNIT_RE})\\s*(?:บาท|฿)?(\\s*[)-]*)$`, 'iu');
+// อ่านจำนวนเงินจากข้อความ เช่น "1,234.50", "(500)", "฿ -20", "1.5k", "2 พันบาท" -> สตางค์ หรือ null
 const parseAmount = v => {
   if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * 100) : null;
   let s = thaiDigits(v ?? '').trim().replace(/[−–]/g, '-');
   if (!/\d/.test(s)) return null;
+  let k = 1; s = s.replace(AMT_TAIL, (_, n, u, end) => { k = AMT_UNIT[u.toLowerCase()]; return n + end; });
   const neg = /^\(.*\)$/.test(s) || /^[^\d]*-/.test(s) || /-$/.test(s);
   s = s.replace(/[^\d.,]/g, '');
   // 1.234,56 (แบบยุโรป) เทียบกับ 1,234.56
   if (/,\d{1,2}$/.test(s) && !/,\d{3}/.test(s.replace(/,\d{1,2}$/, '')) && (s.match(/,/g) || []).length === 1) s = s.replace(/\./g, '').replace(',', '.');
   else s = s.replace(/,/g, '');
   const n = parseFloat(s);
-  return Number.isFinite(n) ? Math.round(n * 100) * (neg ? -1 : 1) : null;
+  return Number.isFinite(n) ? Math.round(n * k * 100) * (neg ? -1 : 1) : null;
 };
-// เครื่องคิดเลขในช่องจำนวนเงิน: + - × ÷ คืนค่าเป็นสตางค์ หรือ null
+// เครื่องคิดเลขในช่องจำนวนเงิน: + - × ÷ และหน่วยท้ายตัวเลข เช่น 1.5k คืนค่าเป็นสตางค์ หรือ null
+const CALC_UNIT = new RegExp(`(\\d+\\.?\\d*|\\.\\d+)(${UNIT_RE})`, 'gi');
 const calc = expr => {
-  const s = thaiDigits(expr).replace(/[,\s]/g, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/[+\-*/.]+$/, '');
+  const s = thaiDigits(expr).replace(/[,\s]/g, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/[+\-*/.]+$/, '').replace(CALC_UNIT, (_, n, u) => String(+(n * AMT_UNIT[u.toLowerCase()]).toPrecision(15)));
   if (!/^(\d+\.?\d*|\.\d+)([+\-*/](\d+\.?\d*|\.\d+))*$/.test(s)) return null;
   const tk = s.match(/\d+\.?\d*|\.\d+|[+\-*/]/g);
   const st = [parseFloat(tk[0])];
@@ -59,6 +64,10 @@ const calc = expr => {
   const r = Math.round(sum(st) * 100);
   return Number.isSafeInteger(r) && Math.abs(r) <= 1e13 ? r : null;
 };
+
+// ตัวอักษรที่ยอมให้อยู่ในช่องจำนวนเงิน: ตัวเลข เครื่องหมาย และหน่วยที่ตามหลังตัวเลข รวมหน่วยที่ยังพิมพ์ไม่จบ เช่น 2 หมื่
+const UNIT_PART = Object.keys(AMT_UNIT).map(w => w === 'k' ? 'k(?![a-z])' : [...w].reduceRight((a, c) => `${c}${a && `(?:${a})?`}`, '')).join('|'), AMT_KEEP = new RegExp(`(\\d\\s*)(${UNIT_PART})|[^\\d.,+\\-−×÷*/]`, 'gi');
+const typedAmt = s => thaiDigits(s).replace(AMT_KEEP, (_, n, u) => n && u ? n + u : '');
 
 // ---------- วันที่: เก็บเป็นข้อความ YYYY-MM-DD ตามเวลาเครื่อง ----------
 const MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
