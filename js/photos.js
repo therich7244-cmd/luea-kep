@@ -17,10 +17,11 @@ const picCard = () => { const l = picList(); return card('รูปใบเส�
 const picQuota = e => e?.quota ? `เบราว์เซอร์ให้แอพใช้พื้นที่ได้ประมาณ ${sizeText(e.quota)} ตอนนี้ใช้ไป ${sizeText(e.usage || 0)}` : '';
 
 const PICS = 40; // แสดงทีละกี่รูป
-A.photos = () => {
+// ผูกกับปุ่มใน js/app.js ไฟล์นี้จึงไม่เรียกไฟล์อื่นตอนโหลด
+function managePhotos() {
   if (atLock() || $('#ph-l')) return; $('#toast').hidden = true; // เปิดจาก toast ตอนพื้นที่เต็มได้
   let by = 'size', n = PICS; const on = new Set();
-  const d = sheet({ title: 'จัดการรูปใบเสร็จ', cls: 'tall', onClose: () => { A.photos.draw = null; }, body: '<div class="phm"><p id="ph-s"></p><div class="seg" role="group" aria-label="เรียงตาม"><button data-by="size">ขนาดใหญ่ก่อน</button><button data-by="date">เก่าก่อน</button></div><div class="chips"><button class="chip" id="ph-old"></button><button class="chip" id="ph-free"></button></div><div id="ph-l"></div></div>', foot: `<button class="btn dan" id="ph-del">${icon('trash-2')}<span></span></button>` });
+  const d = sheet({ title: 'จัดการรูปใบเสร็จ', cls: 'tall', onClose: () => { managePhotos.draw = null; }, body: '<div class="phm"><p id="ph-s"></p><div class="seg" role="group" aria-label="เรียงตาม"><button data-by="size">ขนาดใหญ่ก่อน</button><button data-by="date">เก่าก่อน</button></div><div class="chips"><button class="chip" id="ph-old"></button><button class="chip" id="ph-free"></button></div><div id="ph-l"></div></div>', foot: `<button class="btn dan" id="ph-del">${icon('trash-2')}<span></span></button>` });
   const row = p => {
     const t = p.txs[0], more = p.txs.length > 1 ? ` · ใช้ร่วมกัน ${nf0.format(p.txs.length)} รายการ` : '', name = t ? t.note || catOf(t).name : 'ไม่ได้ผูกกับรายการ';
     return `<li><input type="checkbox" id="ph-${p.id}" data-id="${p.id}"${on.has(p.id) ? ' checked' : ''}><button data-see="${p.id}" aria-label="ดูรูปใหญ่ ${esc(name)}"><img alt="" loading="lazy" decoding="async"></button><label for="ph-${p.id}"><b>${esc(name)}</b><small>${t ? fDate(t.date, { year: true }) : 'ไม่มีรายการไหนใช้รูปนี้'}</small><small>${t ? `${money(t.amt)} · ` : ''}${sizeText(p.size)}${more}</small></label></li>`;
@@ -51,7 +52,9 @@ A.photos = () => {
     if (!await ask(`ลบรูป ${k} รูป`, `จะได้พื้นที่คืนประมาณ ${sizeText(picTotal(l))} รายการยังอยู่ครบ แค่ไม่มีรูป${SY.on() ? ' รูปจะถูกลบจากทุกเครื่องที่ซิงก์และจาก Google Drive ด้วย' : ''}`, [{ label: 'ลบรูป', v: 1, cls: 'dan' }])) return;
     if (await commit(picDelOps(l.map(p => p.id)))) { draw(); toast(`ลบแล้ว ${k} รูป`, { act: 'photoUndo', label: 'เลิกทำ' }); }
   };
-  A.photos.draw = draw; draw();
-};
+  managePhotos.draw = draw; draw();
+}
+// เปิดซิงก์อยู่: คืนรูปด้วย id ใหม่ เพราะอีกเครื่องอาจรับการลบ id เดิมไปแล้ว ซิงก์รอบหน้ารูปจะถูกลบซ้ำ
+const picBack = ops => { const m = new Map(ops.filter(o => o.s === 'files' && o.v).map(o => [o.id, uid()])); return ops.map(o => o.s === 'files' && o.v ? up('files', { ...o.v, id: m.get(o.id) }) : o.s === 'txns' && m.has(o.v?.fileId) ? up('txns', { ...o.v, fileId: m.get(o.v.fileId) }) : o); };
 // เลิกทำแบบเดียวกับที่อื่น แล้ววาดแผ่นที่เปิดค้างอยู่ใหม่
-A.photoUndo = async () => { $('#toast').hidden = true; await undo(); A.photos.draw?.(); };
+async function undoPhotos() { $('#toast').hidden = true; if (undoOps && SY.on()) undoOps = picBack(undoOps); await undo(); managePhotos.draw?.(); }

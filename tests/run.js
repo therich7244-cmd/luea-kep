@@ -662,6 +662,11 @@ test('รูปใบเสร็จ: ลบแล้วล้าง fileId ท�
   same(l.filter(o => o.s === 'txns').map(o => o.v), ['3', '4'].map(i => ({ ...before[i], fileId: null }))); same(l.length, 4); same(ops2([]), []);
   const inv = run('l => apply(l)')(run(`(${JSON.stringify(l)})`)); same(get('S.files.map(f => f.id)'), ['p1', 'p2', 'p5']); same(get('S.txns.length'), 6); run('l => { apply(l); }')(inv); same(byId(get('S.txns')), before); same(get('S.files.length'), 5);
 });
+test('รูปใบเสร็จ: เลิกทำตอนเปิดซิงก์ ได้รูปเดิมด้วย id ใหม่ การลบจากอีกเครื่องจึงไม่ลบซ้ำ', () => {
+  album(); const old = get('get("files", "p4").data'), inv = run('l => apply(l)')(run(`(${JSON.stringify(ops2(['p4']))})`)); run('l => { apply(picBack(l)); }')(inv); const [a, b] = get('["3", "4"].map(i => get("txns", i).fileId)');
+  assert.ok(a === b && a !== 'p4'); same(get(`get("files", "${a}").data`), old); same(get('S.txns.filter(t => t.fileId === "p4").length'), 0); same(get('get("txns", "1").fileId'), 'p1');
+  merge({}, { 'files|p4': 99 }); same(get(`!!get("files", "${a}")`), true); run('DEL.clear()');
+});
 test('รูปใบเสร็จ: ลบผ่าน commit ได้ป้ายการลบให้เครื่องอื่นและ Drive ลบตาม', async () => {
   album(); try { same(await run("(async () => { DB.memory = true; await commit(picDelOps(['p4'])); return JSON.stringify([DEL.has('files|p4'), DEL.has('txns|3'), get('txns', '3').fileId, get('txns', '3').mt > 0, get('txns', '1').mt === undefined]); })()"), '[true,false,null,true,true]'); } finally { run('DB.memory = false; undoOps = null; DEL.clear()'); }
 });

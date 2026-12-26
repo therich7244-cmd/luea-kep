@@ -39,6 +39,8 @@ A.install = async () => { if (!installEvt) return; installEvt.prompt(); await in
 
 C.theme = v => setMeta({ theme: v }); C.year = v => setMeta({ year: v }); C.currency = v => { setMeta({ currency: v }); if (FX.trip() || FX.recent().length) FX.want(); }; C.monthStart = v => setMeta({ monthStart: +v }); C.weekStart = v => setMeta({ weekStart: +v });
 
+A.photos = managePhotos; A.photoUndo = undoPhotos; // js/photos.js
+
 // ---------- ข้อมูล ----------
 const expList = () => $('#exp-what')?.value === 'view' ? filtered() : sorted();
 A.xlsx = async () => { const l = expList(); if (!l.length) return toast('ยังไม่มีรายการให้ส่งออก'); if (await exportXLSX(l)) toast(`ส่งออก Excel แล้ว ${nf0.format(l.length)} รายการ`); };
