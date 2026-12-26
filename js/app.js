@@ -63,7 +63,7 @@ const askErase = (title, text, choices) => !S.txns.length || S.meta.sample ? ask
 const askPw = msg => new Promise(ok => { let v = null; const d = sheet({ title: 'ไฟล์นี้มีรหัสผ่าน', cls: 'small', body: `<form class="frm">${msg ? `<p class="late">${msg}</p>` : ''}${field('รหัสผ่านไฟล์', `<span class="cx"><input type="password" id="rs-pw" autocomplete="off" placeholder=" ">${clearBtn(1)}</span>`)}</form>`, foot: '<button class="btn pri" id="rs-ok">เปิดไฟล์</button>', onClose: () => ok(v) }); const g = () => { v = $('#rs-pw', d).value; d.close(); }; $('#rs-ok', d).onclick = g; $('form', d).onsubmit = e => { e.preventDefault(); g(); }; $('#rs-pw', d).focus(); });
 A.restore = async file => {
   const text = await file.text(); let b, pw, msg;
-  for (;;) { try { b = await openBackup(text, pw); break; } catch (e) { if (e.message === 'password' || e.message === 'wrong') { pw = await askPw(e.message === 'wrong' ? 'รหัสผ่านไม่ถูกต้อง ลองอีกครั้ง' : msg); if (!pw) return; continue; } return toast(e.message === 'newer' ? 'ไฟล์นี้มาจากแอพรุ่นใหม่กว่า อัปเดตแอพก่อนแล้วลองอีกครั้ง' : 'ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอพ หรือไฟล์เสีย', { bad: true }); } }
+  for (;;) { try { b = await openBackup(text, pw); break; } catch (e) { if (e.message === 'password' || e.message === 'wrong') { pw = await askPw(e.message === 'wrong' ? 'รหัสผ่านไม่ถูกต้อง ลองอีกครั้ง' : msg); if (!pw) return; continue; } return toast(e.message === 'icons' ? NO_ICONS : e.message === 'newer' ? 'ไฟล์นี้มาจากแอพรุ่นใหม่กว่า อัปเดตแอพก่อนแล้วลองอีกครั้ง' : 'ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอพ หรือไฟล์เสีย', { bad: true }); } }
   if (!b.data.wallets.length) return toast('ไฟล์สำรองนี้ไม่มีข้อมูลกระเป๋า จึงกู้คืนไม่ได้', { bad: true });
   const n = b.data.txns.length, c = await askErase('กู้คืนข้อมูล', `ไฟล์นี้มี ${nf0.format(n)} รายการ ${b.data.wallets.length} กระเป๋า ตอนนี้ในเครื่องมี ${nf0.format(S.txns.length)} รายการ${SY.on() ? ' ถ้าแทนที่ การซิงก์จะปิดไว้ก่อน' : ''}`, [{ label: 'รวมกับของเดิม', v: 'merge', cls: ' ' }, { label: 'แทนที่ทั้งหมด', v: 'replace', erase: true }]); if (!c) return;
   if (c === 'merge') { const ops = [...mergeOps({ data: b.data, dels: b.dels }), ...b.data.files.filter(f => !get('files', f.id) && !DEL.has('files|' + f.id)).map(f => up('files', f))]; if (ops.length && await commit(ops, 'รวมข้อมูลแล้ว', { merge: true })) SY.touch(); return ops.length ? undefined : toast('ข้อมูลในไฟล์มีอยู่ในเครื่องครบแล้ว'); }
@@ -130,22 +130,35 @@ function lock(why) {
   $('#pin-ok', d).onclick = t; $('form', d).onsubmit = e => { e.preventDefault(); t(); }; $('#pin-in', d).focus();
   $('#pin-f', d)?.addEventListener('click', async () => { if (await ask('ลืมรหัสล็อก', 'ทางเดียวคือลบข้อมูลทั้งหมดในเครื่องนี้ แล้วกู้คืนจากไฟล์สำรองถ้ามี', [{ label: 'ลบข้อมูลทั้งหมด', v: 1, cls: 'dan' }])) { S.meta.pin = null; await fresh(); ok = true; locked = false; document.body.classList.remove('locked'); d.close(); } });
 }
-let away = 0, day = today();
-document.addEventListener('visibilitychange', () => { if (document.hidden) { away = Date.now(); return; } if (S.meta.pin && away && Date.now() - away > 6e4) lock(); if (day !== today()) { day = today(); memo.clear(); runRecurs(); if (!document.querySelector('dialog[open]')) render(); } });
-bus && (bus.onmessage = async () => { if (DB.bad) return; await loadAll(); undoOps = null; if (!document.querySelector('dialog[open]')) render(); });
+let away = 0, day = today(), updated = false; // updated = ติดตั้งรุ่นใหม่แล้ว แต่หน้านี้ยังเป็นรุ่นเก่า
+// เปิดรุ่นใหม่ให้เองเมื่อกลับมาหลังพักเกิน 1 นาที  รอรอบหน้าถ้ามีหน้าต่างเปิดอยู่ พิมพ์ช่องจดเร็วค้างไว้ หรือใช้โหมดชั่วคราวซึ่งข้อมูลจะหาย
+const canRenew = () => updated && !DB.memory && !document.querySelector('dialog[open]') && !$('#quick-in')?.value.trim();
+document.addEventListener('visibilitychange', () => { if (document.hidden) { away = Date.now(); return; } const long = away && Date.now() - away > 6e4, renew = long && canRenew(); if (S.meta.pin && long) lock(); if (renew) return location.reload(); if (day !== today()) { day = today(); memo.clear(); runRecurs(); if (!document.querySelector('dialog[open]')) render(); } });
+bus && (bus.onmessage = async () => { if (DB.bad) return; await loadAll(); undoOps = null; fillIcons(); if (!document.querySelector('dialog[open]')) render(); });
 addEventListener('claude:export', e => { if (ui.route === 'list') e.detail.setRows('#res', filtered().map(t => Object.fromEntries(rowsOf([t])[0].map((v, i) => [HEAD[i], v])))); });
 
+// มีหมวด กระเป๋า หรือเป้าหมายที่ใช้ไอคอนซึ่งยังไม่ได้โหลด: โหลดเลย แล้ววาดใหม่ครั้งเดียว  คืน false เมื่อไม่มี
+function fillIcons() {
+  if (hasIcons() || ![...S.cats, ...S.wallets, ...S.goals].some(x => !Object.hasOwn(ICONS, x.icon))) return false;
+  loadIcons().then(() => {
+    const q = $('#quick-in')?.value; render(); if (q && $('#quick-in')) { $('#quick-in').value = q; ui.quickDraw?.(); }
+    $$('svg[data-n]').forEach(e => { if (Object.hasOwn(ICONS, e.dataset.n)) { e.innerHTML = ICONS[e.dataset.n]; e.removeAttribute('data-n'); } }); // หน้าต่างที่เปิดค้างอยู่
+  }).catch(() => { /* js/guard.js จดไว้แล้ว ใช้รูปสำรองไปก่อน */ });
+  return true;
+}
 (async function boot() {
   $('#nav').innerHTML = NAV.map(n => n ? `<a href="#${n[0]}" data-r="${n[0]}">${icon(n[1])}${n[2]}</a>` : '<hr>').join('');
   $('#tabs').innerHTML = TABS.map(n => n ? `<a href="#${n[0]}" data-r="${n[0]}" data-tab="1">${icon(n[1])}<span>${n[2]}</span></a>` : `<button class="fab" data-act="add" aria-label="จดรายการ">${icon('plus')}</button>`).join('');
   $$('[data-i]').forEach(e => { e.insertAdjacentHTML('afterbegin', icon(e.dataset.i)); });
   const opened = await openData();
   reindex(); route(); if (!V[ui.route]) render();
+  if (!fillIcons()) (self.requestIdleCallback || (f => setTimeout(f, 1500)))(() => loadIcons().catch(() => { /* ลองใหม่ตอนเปิดหน้าเลือกไอคอน */ }));
   if (S.meta.pin && crypto.subtle) lock();
   if (!opened) openFailed(); else if (!S.wallets.length) welcome(); else { await runRecurs(); const dr = store.get('draft'); if (dr && Date.now() - dr.at < 18e5 && (dr.f.x || dr.f.note) && !locked) txForm(dr.f); else store.set('draft', null); }
+  if (opened) News.start();
   if (SY.on() && GD.can()) GD.load().catch(() => { SY.err = 'net'; SY.paint(); });
   // ขอให้เบราว์เซอร์ไม่ลบข้อมูลเอง  ข้าม Firefox เพราะจะเด้งถามผู้ใช้
   if (S.txns.length && !/Firefox\//.test(navigator.userAgent)) (async () => { try { if (!await navigator.storage.persisted()) await navigator.storage.persist(); } catch { /* ไม่รองรับ */ } })();
-  if ('serviceWorker' in navigator && !inClaude() && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').then(r => r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('มีรุ่นใหม่พร้อมใช้', { act: 'reload', label: 'เปิดใหม่' }); }); })).catch(() => { /* ใช้ต่อได้ แค่ไม่มีโหมดออฟไลน์ */ });
+  if ('serviceWorker' in navigator && !inClaude() && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').then(r => r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { updated = true; toast('มีรุ่นใหม่พร้อมใช้', { act: 'reload', label: 'เปิดใหม่', keep: true }); } }); })).catch(() => { /* ใช้ต่อได้ แค่ไม่มีโหมดออฟไลน์ */ });
 })();
 A.reload = () => location.reload();

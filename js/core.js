@@ -1,6 +1,6 @@
 // เครื่องมือพื้นฐาน: ตัวเลข วันที่ ช่วงเวลา เครื่องคิดเลข
 'use strict';
-const APP = { name: 'เหลือเก็บ', id: 'luea-kep', version: '2.19.0', date: '2026-12-26', schema: 1 };
+const APP = { name: 'เหลือเก็บ', id: 'luea-kep', version: '2.20.0', date: '2026-12-26', schema: 1 };
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -9,7 +9,18 @@ const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => b.
 const sum = (a, f = x => x) => a.reduce((t, x) => t + f(x), 0);
 const groupBy = (a, f) => { const m = new Map(); for (const x of a) { const k = f(x); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); } return m; };
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
-const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ICONS['circle-ellipsis']}</svg>`;
+const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"${ICONS[n] ? '' : ` data-n="${esc(n)}"`}>${ICONS[n] || ICONS['circle-ellipsis']}</svg>`; // data-n = ยังไม่มีรูป ใช้รูปสำรองไปก่อน
+
+// ---------- ไอคอนส่วนใหญ่อยู่ใน js/icons-more.js โหลดเมื่อต้องใช้ ----------
+const hasIcons = () => { try { return ICON_GROUPS.length > 0; } catch { return false; } };
+// ต้องรอให้เสร็จก่อนเรียก cleanData() และก่อนใช้ ICON_GROUPS หรือ ICON_OLD  โหลดครั้งเดียว ถ้าไม่สำเร็จเรียกใหม่ได้
+const loadIcons = () => loadIcons.p ||= hasIcons() ? Promise.resolve() : new Promise((ok, no) => {
+  const s = document.createElement('script'), fail = () => { loadIcons.p = null; s.remove(); no(Error('icons')); };
+  s.src = 'js/icons-more.js'; s.onload = () => hasIcons() ? ok() : fail(); s.onerror = fail; document.head.append(s);
+});
+
+// เทียบเลขรุ่นทีละส่วนแบบตัวเลข (2.9.0 เก่ากว่า 2.10.0) คืนค่าบวกเมื่อ a ใหม่กว่า b
+const cmpVer = (a, b) => { const [x, y] = [a, b].map(v => String(v).split('.').map(n => parseInt(n, 10) || 0)); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
 
 // ---------- เงิน: เก็บเป็นสตางค์ (จำนวนเต็ม) เพื่อไม่ให้ทศนิยมเพี้ยน ----------
 const nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -31,22 +42,27 @@ const compact = v => {
   return s + (a >= 1e6 ? t(a / 1e6) + 'M' : a >= 1e4 ? t(a / 1e3) + 'K' : nf0.format(a));
 };
 const thaiDigits = s => String(s).replace(/[๐-๙]/g, d => '๐๑๒๓๔๕๖๗๘๙'.indexOf(d));
-// อ่านจำนวนเงินจากข้อความ เช่น "1,234.50", "(500)", "฿ -20" -> สตางค์ หรือ null
+// หน่วยที่ต่อท้ายตัวเลขได้ (คูณแบบเดียวกับช่องจดเร็วใน js/quick.js)  k ต้องไม่มีตัวอักษรตามหลัง เช่น kg
+const AMT_UNIT = { k: 1e3, พัน: 1e3, หมื่น: 1e4, แสน: 1e5, ล้าน: 1e6 }, UNIT_RE = 'k(?![a-z])|พัน|หมื่น|แสน|ล้าน';
+const AMT_TAIL = new RegExp(`^([^\\p{L}\\p{N}]*\\d[\\d.,]*)\\s*(${UNIT_RE})\\s*(?:บาท|฿)?(\\s*[)-]*)$`, 'iu');
+// อ่านจำนวนเงินจากข้อความ เช่น "1,234.50", "(500)", "฿ -20", "1.5k", "2 พันบาท" -> สตางค์ หรือ null
 const parseAmount = v => {
   if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * 100) : null;
   let s = thaiDigits(v ?? '').trim().replace(/[−–]/g, '-');
   if (!/\d/.test(s)) return null;
+  let k = 1; s = s.replace(AMT_TAIL, (_, n, u, end) => { k = AMT_UNIT[u.toLowerCase()]; return n + end; });
   const neg = /^\(.*\)$/.test(s) || /^[^\d]*-/.test(s) || /-$/.test(s);
   s = s.replace(/[^\d.,]/g, '');
   // 1.234,56 (แบบยุโรป) เทียบกับ 1,234.56
   if (/,\d{1,2}$/.test(s) && !/,\d{3}/.test(s.replace(/,\d{1,2}$/, '')) && (s.match(/,/g) || []).length === 1) s = s.replace(/\./g, '').replace(',', '.');
   else s = s.replace(/,/g, '');
   const n = parseFloat(s);
-  return Number.isFinite(n) ? Math.round(n * 100) * (neg ? -1 : 1) : null;
+  return Number.isFinite(n) ? Math.round(n * k * 100) * (neg ? -1 : 1) : null;
 };
-// เครื่องคิดเลขในช่องจำนวนเงิน: + - × ÷ คืนค่าเป็นสตางค์ หรือ null
+// เครื่องคิดเลขในช่องจำนวนเงิน: + - × ÷ และหน่วยท้ายตัวเลข เช่น 1.5k คืนค่าเป็นสตางค์ หรือ null
+const CALC_UNIT = new RegExp(`(\\d+\\.?\\d*|\\.\\d+)(${UNIT_RE})`, 'gi');
 const calc = expr => {
-  const s = thaiDigits(expr).replace(/[,\s]/g, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/[+\-*/.]+$/, '');
+  const s = thaiDigits(expr).replace(/[,\s]/g, '').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/[+\-*/.]+$/, '').replace(CALC_UNIT, (_, n, u) => String(+(n * AMT_UNIT[u.toLowerCase()]).toPrecision(15)));
   if (!/^(\d+\.?\d*|\.\d+)([+\-*/](\d+\.?\d*|\.\d+))*$/.test(s)) return null;
   const tk = s.match(/\d+\.?\d*|\.\d+|[+\-*/]/g);
   const st = [parseFloat(tk[0])];
@@ -59,6 +75,10 @@ const calc = expr => {
   const r = Math.round(sum(st) * 100);
   return Number.isSafeInteger(r) && Math.abs(r) <= 1e13 ? r : null;
 };
+
+// ตัวอักษรที่ยอมให้อยู่ในช่องจำนวนเงิน: ตัวเลข เครื่องหมาย และหน่วยที่ตามหลังตัวเลข รวมหน่วยที่ยังพิมพ์ไม่จบ เช่น 2 หมื่
+const UNIT_PART = Object.keys(AMT_UNIT).map(w => w === 'k' ? 'k(?![a-z])' : [...w].reduceRight((a, c) => `${c}${a && `(?:${a})?`}`, '')).join('|'), AMT_KEEP = new RegExp(`(\\d\\s*)(${UNIT_PART})|[^\\d.,+\\-−×÷*/]`, 'gi');
+const typedAmt = s => thaiDigits(s).replace(AMT_KEEP, (_, n, u) => n && u ? n + u : '');
 
 // ---------- วันที่: เก็บเป็นข้อความ YYYY-MM-DD ตามเวลาเครื่อง ----------
 const MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];

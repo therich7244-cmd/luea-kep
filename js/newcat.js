@@ -30,8 +30,9 @@ function newCatBar() {
   return `<div class="note-bar" id="nc-bar">${icon('sparkles')}<span>${n ? `มีหมวดแนะนำใหม่ ${nf0.format(n)} หมวด` : `มีหมวดแนะนำและการปรับหมวดให้เลือก ${nf0.format(m)} หมวด`}</span><button data-act="newCats">ดูหมวดแนะนำ</button><button class="gh" data-act="newCatOff" aria-label="ปิดแถบหมวดแนะนำ">${icon('x')}</button></div>`;
 }
 A.newCatOff = () => { store.set('newCatOff', 1); render(); };
-A.newCats = () => {
+A.newCats = async () => {
   const list = newCats(), ics = iconFixes(), ds = descFixes(); if (!list.length && !ics.length && !ds.length) return sheet({ title: 'หมวดแนะนำ', cls: 'small', body: empty('circle-check', 'มีหมวดแนะนำครบแล้ว', 'ถ้าอยากได้หมวดอื่น เพิ่มเองได้ที่หน้าหมวดหมู่') });
+  if (ics.length && !await iconsReady()) return; // ใช้ชื่อไอคอนจาก ICON_GROUPS
   const row = c => `<label class="tick"><input type="checkbox" data-nc="${esc(c.id)}">${bubble({ icon: newCatIcon(c, false), color: c.parent ? get('cats', c.parent).color : c.color }, 'nc-b')}<span class="grow">${esc(c.name)}${descOf(c) ? `<small>${esc(descOf(c))}</small>` : ''}</span></label>`;
   const groups = [...groupBy(list, c => c.parent || '')].map(([p, l]) => `<section><h3>${p ? esc(get('cats', p).name) : 'หมวดหลักใหม่'}<small>${TYPES[l[0].type]}</small></h3>${l.map(row).join('')}</section>`).join('');
   const pic = n => `<span class="nw">${icon(n)}${iconName(n)}</span>`;

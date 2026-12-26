@@ -3,11 +3,14 @@
 const A = {}; // การกระทำทั้งหมด เรียกจาก data-act ใน HTML
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(APP.id + ':' + k)); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(APP.id + ':' + k) : localStorage.setItem(APP.id + ':' + k, JSON.stringify(v)); } catch { /* บางเบราว์เซอร์ปิดไว้ */ } } };
 
-function toast(msg, { act, label, bad } = {}) {
-  let t = $('#toast'); (document.querySelector('dialog[open]:last-of-type') || document.body).append(t);
-  t.className = bad ? 'bad' : ''; t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button data-act="${act}">${esc(label)}</button>` : ''}`; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, act ? 7000 : 3800);
+// keep = ค้างไว้จนกดปุ่มหรือกดปิด ข้อความอื่นแทรกได้ แล้วของที่ค้างจะกลับมา  อยู่นอกหน้าต่างเสมอ จะได้ไม่บังปุ่มบันทึกในฟอร์ม
+function toast(msg, { act, label, bad, keep } = {}) {
+  let t = $('#toast'); if (keep) { toast.kept = { msg, act, label }; if (!t.hidden && !toast.stay) return; } toast.stay = !!keep;
+  (!keep && document.querySelector('dialog[open]:last-of-type') || document.body).append(t);
+  t.className = bad ? 'bad' : ''; t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button data-act="${act}">${esc(label)}</button>` : ''}${keep ? `<button class="tx" data-act="toastOff" aria-label="ปิด">${icon('x')}</button>` : ''}`; t.hidden = false;
+  clearTimeout(toast.t); if (!keep) toast.t = setTimeout(toastEnd, act ? 7000 : 3800);
 }
+const toastEnd = () => { $('#toast').hidden = true; if (toast.kept) toast(toast.kept.msg, { ...toast.kept, keep: true }); };
 function sheet({ title, body, foot = '', cls = '', onClose, head = '' }) {
   const d = document.createElement('dialog'); d.className = 'sheet ' + cls;
   d.innerHTML = `<header><h2>${esc(title)}</h2>${head}<button class="ib" data-act="close" aria-label="ปิด">${icon('x')}</button></header><div class="sb">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
@@ -18,6 +21,7 @@ function sheet({ title, body, foot = '', cls = '', onClose, head = '' }) {
 }
 A.close = el => el.closest('dialog')?.close();
 A.undo = () => { $('#toast').hidden = true; undo(); };
+A.toastOff = () => { toast.kept = null; $('#toast').hidden = true; };
 // กล่องยืนยัน: choices [{label, v, cls}]
 const ask = (title, text, choices) => new Promise(ok => {
   let v = null; const d = sheet({ title, cls: 'small', body: `<p>${esc(text)}</p>`, foot: `<button class="btn" data-v="">ยกเลิก</button>` + choices.map((c, i) => `<button class="btn ${c.cls || 'pri'}" data-v="${i}">${esc(c.label)}</button>`).join(''), onClose: () => ok(v) });
@@ -33,6 +37,12 @@ const clearBtn = f => `<button type="button" class="sx" data-act="clearText"${f 
 document.addEventListener('mousedown', e => { if (e.target.closest?.('.sx')) e.preventDefault(); }); // ช่องไม่เสียโฟกัสตอนแตะปุ่ม แป้นพิมพ์จึงไม่หุบ
 A.clearText = el => { const i = el.previousElementSibling; i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus({ preventScroll: true }); };
 const swatches = cur => `<div class="sw" role="radiogroup" aria-label="สี">${COLORS.map((_, i) => `<label style="--c:${color(i)}" title="${COLOR_NAMES[i]}"><input type="radio" name="color" value="${i}"${i === (cur | 0) ? ' checked' : ''} aria-label="สี${COLOR_NAMES[i]}"><i></i></label>`).join('')}</div>`;
+// รอไอคอนครบก่อนเปิดฟอร์มที่มีตัวเลือกไอคอน คืน false เมื่อโหลดไม่ได้ หรือกำลังรออยู่แล้ว (แตะซ้ำจะได้ไม่เปิดสองฟอร์ม)
+const NO_ICONS = 'โหลดไอคอนไม่สำเร็จ ต่ออินเทอร์เน็ตแล้วลองอีกครั้ง', WAIT_ICONS = 'กำลังโหลดไอคอน…';
+async function iconsReady() {
+  if (hasIcons()) return true; if (iconsReady.on) return false; iconsReady.on = true; const t = setTimeout(() => toast(WAIT_ICONS), 150);
+  try { await loadIcons(); if ($('#toast span')?.textContent === WAIT_ICONS) { clearTimeout(toast.t); toastEnd(); } return true; } catch { toast(NO_ICONS, { bad: true }); return false; } finally { clearTimeout(t); iconsReady.on = false; }
+}
 // ตัวเลือกไอคอน: เลือกกลุ่มก่อน แล้วเห็นเฉพาะกลุ่มนั้น หรือค้นหาข้ามทุกกลุ่ม; start = กลุ่มที่เปิดไว้ ถ้าไม่ระบุใช้กลุ่มของไอคอนปัจจุบัน
 const iconName = n => (ICON_GROUPS.map(g => g[3][n]).find(Boolean) || ICON_OLD[n]?.[1] || '').split(' ')[0];
 const iconGrid = (cur, col, start) => {
@@ -140,7 +150,7 @@ function txForm(init = {}) {
     foot: `${f.id ? '' : '<button class="btn" id="tx-more">บันทึกและจดต่อ</button>'}<button class="btn pri" id="tx-ok">${icon('check')}บันทึก</button>`,
   });
   const amt = $('#tx-amt', d), note = $('#tx-note', d), pad = $('#tx-pad', d);
-  const eq = () => { const v = calc(amt.value), op = /[+\-−×÷*/]/.test(amt.value.slice(1)); $('#tx-eq', d).textContent = op && v != null ? '= ' + num(v) : ''; };
+  const eq = () => { const v = calc(amt.value), op = /[+\-−×÷*/kก-๙]/i.test(amt.value.slice(1)); $('#tx-eq', d).textContent = op && v != null ? '= ' + num(v) : ''; };
   // ---- สกุลเงิน ----
   const rate = () => f.rate || FX.peek(f.cur, f.date).r, baseAmt = v => f.cur ? f.fxb || FX.conv(v, rate()) : v; let fxOpen = false;
   const drawFx = () => {
@@ -198,7 +208,7 @@ function txForm(init = {}) {
   const guess = () => { if (touched || f.type === 'transfer') return; const g = guessCat(f.note, f.type); f.cid = g?.id || null; };
   amt.value = f.x; note.value = f.note; eq(); drawAll(); drawPhoto(); wantRate(); $('#tx-split', d)?.addEventListener('click', split);
   $('#tx-notes', d).innerHTML = [...new Set(sorted().slice(0, 600).map(t => t.note).filter(Boolean))].slice(0, 60).map(n => `<option value="${esc(n)}">`).join('');
-  amt.oninput = () => { amt.value = thaiDigits(amt.value).replace(/[^\d.,+\-−×÷*/]/g, ''); f.x = amt.value; f.fxb = null; eq(); drawFx(); save(); };
+  amt.oninput = () => { amt.value = typedAmt(amt.value); f.x = amt.value; f.fxb = null; eq(); drawFx(); save(); };
   note.oninput = () => { f.note = note.value; const b = f.cid; guess(); if (b !== f.cid) drawCats(); save(); };
   if (touch) { amt.onfocus = amt.onclick = () => { pad.hidden = false; }; note.onfocus = () => { pad.hidden = true; }; }
   pad.onpointerdown = e => e.preventDefault(); // คงโฟกัสไว้ที่ช่องจำนวนเงิน
@@ -245,7 +255,8 @@ function formSheet({ title, body, del, onSave }) {
     if (matchMedia('(pointer:fine)').matches) $('.sb input:not([type=radio],[type=checkbox],[type=hidden])', d)?.focus();
   });
 }
-function editCat(id, type = 'expense') {
+async function editCat(id, type = 'expense') {
+  if (!await iconsReady()) return;
   const c = id ? get('cats', id) : { name: '', type, icon: 'tag', color: 0, kw: '', parent: null, order: nextOrder(type) }, kids = S.cats.filter(x => x.parent === id && id);
   const p = formSheet({
     title: id ? 'แก้ไขหมวด' : `หมวด${TYPES[type]}ใหม่`,
@@ -299,7 +310,8 @@ function editBudget(id) {
   draw(); $('[name=kind]', d).onchange = draw; $('#b-cats', d).onclick = async () => { const r = await pickCat({ type: 'expense', cur: cids, multi: true, title: 'เลือกหมวด (ไม่เลือก = ทั้งหมด)' }); if (r) { cids = r; draw(); } };
   return p;
 }
-function editGoal(id) {
+async function editGoal(id) {
+  if (!await iconsReady()) return;
   const g = id ? get('goals', id) : { name: '', target: 0, due: null, icon: 'target', color: 0, log: [] };
   return formSheet({
     title: id ? 'แก้ไขเป้าหมาย' : 'เป้าหมายใหม่',

@@ -193,6 +193,7 @@ async function openBackup(text, pw) {
     if (!pw) throw Error('password');
     try { const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(j.enc.iv) }, await deriveKey(pw, unb64(j.enc.salt), clamp(+j.enc.it || 1, 1, 5e6)), unb64(j.enc.data)); j = { ...j, ...JSON.parse(new TextDecoder().decode(pt)) }; } catch { throw Error('wrong'); }
   }
+  await loadIcons(); // cleanData ตรวจชื่อไอคอนจาก ICONS ต้องมีครบก่อน ไม่อย่างนั้นไอคอนของผู้ใช้จะกลายเป็น tag
   return { at: j.at, meta: cleanMeta(j.meta), data: cleanData(j.data), dels: cleanDels(j.dels) };
 }
 // ตรวจทุกช่องก่อนรับเข้า ไฟล์ที่ถูกแก้หรือเสียจะไม่ทำให้แอพพัง

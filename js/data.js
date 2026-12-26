@@ -226,6 +226,18 @@ const byCat = (list, type, parentId = null) => {
   return [...m.values()].sort((a, b) => b.v - a.v);
 };
 
+// ---------- สุขภาพการเงิน ----------
+// หมวดที่นับเป็นผ่อนหนี้ (หมวดย่อยนับตามหมวดหลัก) ผู้ใช้เลือกเองได้ จำแยกแต่ละเครื่อง ไม่ซิงก์  ค่าเริ่มต้นนับหมวดในกรุด้วย เพราะรายการเก่ายังอยู่
+const loanCats = () => { const own = store.get('loanCats'); return Array.isArray(own) ? own.filter(i => get('cats', i)) : S.cats.filter(c => c.type === 'expense' && (c.id === 'carloan' || c.name.includes('ผ่อน'))).map(c => c.id); };
+// ทุกกระเป๋า  save = เงินที่เหลือ  loan = ยอดผ่อนหนี้  rate, dsr = สัดส่วนต่อรายรับ (ไม่มีรายรับ = null)
+// จ่ายบิลบัตรเป็นการโอน จึงไม่นับในยอดผ่อน เพราะของที่รูดนับเป็นรายจ่ายไปแล้ว
+function health(p) {
+  const list = txIn(p), { inc, net } = totals(list), ids = new Set(loanCats());
+  const byLoanCat = sum(list.filter(t => t.type === 'expense' && !t.debtId && (ids.has(t.cid) || ids.has(catOf(t).parent))), t => t.amt);
+  const repaid = sum(S.txns.filter(t => t.type === 'expense' && t.debtId && inP(p, t.date) && get('debts', t.debtId)?.dir === 'borrow'), t => t.amt); // หนี้ตั้ง noReport ไว้ จึงไม่อยู่ใน txIn
+  const loan = byLoanCat + repaid; return { inc, save: net, rate: inc ? net / inc : null, loan, dsr: inc ? loan / inc : null };
+}
+
 // ---------- ค่าเฉลี่ยย้อนหลัง ----------
 // n เดือนเต็มก่อนรอบ off (ไม่รวมรอบนั้นเองเพราะอาจยังไม่จบ) ข้ามเดือนก่อนเริ่มจดและเดือนแรกที่จดไม่เต็ม
 function avgBack(n, wid = 'all', off = 0) {

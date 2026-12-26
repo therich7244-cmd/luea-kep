@@ -1,8 +1,8 @@
 // ชุดทดสอบของแอพ รันด้วย: node tests/run.js  (ไม่ต้องติดตั้งอะไรนอกจาก Node)
-// โหลดไฟล์ js ของแอพตามลำดับใน index.html เข้า vm ยกเว้น js/app.js ซึ่งเป็นจุดเริ่มแอพ  ข้อมูลในไฟล์นี้เป็นข้อมูลสมมติทั้งหมด
+// โหลดไฟล์ js ของแอพตามลำดับใน index.html เข้า vm (และ js/icons-more.js ที่แอพโหลดทีหลัง) ยกเว้น js/app.js ซึ่งเป็นจุดเริ่มแอพ  ข้อมูลในไฟล์นี้เป็นข้อมูลสมมติทั้งหมด
 'use strict';
 process.env.TZ = 'Asia/Bangkok';
-const vm = require('node:vm'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { webcrypto } = require('node:crypto');
+const vm = require('node:vm'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { webcrypto, createHash } = require('node:crypto');
 const ROOT = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const TODAY = '2026-03-15'; // วันนี้ของการทดสอบ ตรึงไว้ให้ผลเหมือนกันทุกวัน
 
@@ -21,7 +21,7 @@ box.self = box.window = box; vm.createContext(box);
 const run = code => vm.runInContext(code, box);
 run(`{ const D = Date, T = new D(2026, 2, 15, 12).getTime(); globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(T); } static now() { return T; } }; }`);
 const SCRIPTS = [...read('index.html').matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
-for (const f of SCRIPTS) if (f !== 'js/app.js') vm.runInContext(read(f), box, { filename: f });
+for (const f of SCRIPTS.flatMap(f => f === 'js/icons.js' ? [f, 'js/icons-more.js'] : f)) if (f !== 'js/app.js') vm.runInContext(read(f), box, { filename: f });
 
 // ---------- ตัวช่วย ----------
 // เรียกฟังก์ชันของแอพ: app('calc', '1+1')  ค่าที่ได้แปลงเป็นข้อมูลธรรมดา เพราะของใน vm เป็นคนละชนิดกับข้างนอก
@@ -41,6 +41,20 @@ test('parseAmount: คอมมาหลักพัน แบบยุโรป
 });
 test('calc: บวกลบคูณหาร ลำดับคูณก่อนบวก และเลขไทย', () => {
   for (const [s, v] of [['1,234.50', 123450], ['๑๒๐', 12000], ['100+50×2', 20000], ['10÷3', 333], ['0.1+0.2', 30], ['100−30', 7000]]) same(app('calc', s), v, s);
+});
+test('parseAmount: หน่วย k พัน หมื่น แสน ล้าน ท้ายตัวเลข', () => {
+  for (const [s, v] of [['1.5k', 1500], ['1.5K', 1500], ['2 พัน', 2000], ['1.2 ล้าน', 1200000], ['3หมื่น', 30000], ['2 แสนบาท', 200000], ['-1.5k', -1500], ['(1.5k)', -1500], ['฿1.5k', 1500], ['1.5k ฿', 1500], ['1,5k', 1500], ['1,500k', 1500000], ['๒ พัน', 2000], ['1.15k', 1150]]) same(app('parseAmount', s), v * 100, s);
+});
+test('parseAmount: ข้อความอื่นที่มีตัวอักษรปนได้ผลเหมือนรุ่น 2.19.0', () => {
+  for (const [s, v] of [['1,500', 150000], ['15 kg', 1500], ['15kg', 1500], ['k15', 1500], ['ข้าว 50', 5000], ['ข้าว 2 พัน', 200], ['2 พันกว่า', 200], ['2k 3', 2300], ['20 บาท', 2000], ['500-', -50000], ['-20', -2000], ['k', null], ['ล้าน', null]]) same(app('parseAmount', s), v, s);
+  same(app('parseAmount', 1.5), 150); same(app('parseAmount', -20), -2000);
+});
+test('นำเข้าไฟล์: ยอด 1.5k และ 2 พัน อ่านตามหน่วย', () => {
+  load({ wallets: [wallet('a')], cats: get('defaultCats()') });
+  same(get("(() => { const rows = parseCSV('วันที่,ประเภท,หมวดหมู่,จำนวนเงิน\\n2026-03-01,รายจ่าย,เดินทาง,1.5k\\n2026-03-02,รายจ่าย,เดินทาง,2 พัน'); return planImport(rows, guessMap(rows), 'a').ok.map(t => t.amt); })()"), [150000, 200000]);
+});
+test('ช่องจำนวนเงินในหน้าจดรายการ: พิมพ์หน่วยได้ รวมตอนที่ยังพิมพ์ไม่จบ ตัวอักษรอื่นถูกตัด', () => {
+  for (const [s, t, v] of [['1.5k', '1.5k', 150000], ['2 พัน', '2 พัน', 200000], ['2 หมื่', '2 หมื่', null], ['2 แสนบาท', '2 แสน', 20000000], ['1k+500', '1k+500', 150000], ['100−1.1k', '100−1.1k', -100000], ['15 kg', '15', 1500], ['ข้าว50', '50', 5000], ['๕๐ บาท', '50', 5000], ['1,234.50', '1,234.50', 123450]]) { const x = app('typedAmt', s); same([x.trim(), app('calc', x)], [t, v], s); }
 });
 test('calc: หารด้วยศูนย์และข้อความที่ไม่ใช่เลขได้ null', () => { for (const s of ['10÷0', '5/0+1', 'abc', '']) same(app('calc', s), null, s); });
 
@@ -451,12 +465,76 @@ test('สรุปปี: การ์ดชวนดูขึ้นเฉพา
   same([at('2025-12-14'), at('2025-12-15'), at('2026-01-31'), at('2026-02-01'), at('2025-12-15', 29), at('2026-01-05', 30, { sample: true }), at('2026-01-05', 0)], [[null, 2025], [2025, 2025], [2025, 2025], [null, 2026], [null, 2025], [null, 2025], [null, 2026]]);
 });
 
+// ---------- สุขภาพการเงิน ----------
+const HC = () => [...['food', 'car', 'carloan'].map(id => ({ id, name: id })), { id: 'fuel', name: 'น้ำมัน', parent: 'car' }, { id: 'loan', name: 'ผ่อนของ', off: true }, { id: 'tv', name: 'ทีวี', parent: 'loan' }, { id: 'pay', name: 'เงินเดือน', type: 'income' }].map((c, order) => ({ type: 'expense', icon: 'tag', color: 0, kw: '', parent: null, order, ...c }));
+const H = (txns, x = {}, kind = 'month', off = 0) => { load({ wallets: [wallet('a'), wallet('b'), wallet('card', { kind: 'credit' })], cats: HC(), debts: [{ id: 'own', dir: 'borrow', person: 'ก' }, { id: 'lent', dir: 'lend', person: 'ข' }], txns, ...x }); return get(`health(period('${kind}', ${off}))`); };
+const debtTx = (id, type, amt, date, debtId) => tx(id, type, amt, date, { debtId, noReport: true }), earn = (a = 3000000) => tx('in', 'income', a, '2026-03-01', { cid: 'pay' });
+test('สุขภาพการเงิน: อัตราออมคิดทุกกระเป๋า ไม่นับโอนและรายการที่กันออก', () => {
+  same(H([earn(), tx('1', 'expense', 2000000, '2026-03-02', { cid: 'food' }), tx('2', 'expense', 400000, '2026-03-05', { wid: 'b' }), tx('3', 'transfer', 700000, '2026-03-06', { wid2: 'b' }), tx('4', 'expense', 999, '2026-03-06', { noReport: true }), tx('5', 'expense', 999, '2026-02-28')]), { inc: 3000000, save: 600000, rate: .2, loan: 0, dsr: 0 });
+});
+test('สุขภาพการเงิน: ผ่อนรถกับคืนหนี้ที่ยืมมานับเป็นยอดผ่อน จ่ายบิลบัตรและหนี้ที่ให้ยืมไม่นับ', () => {
+  const l = [earn(), tx('1', 'expense', 600000, '2026-03-02', { cid: 'carloan' }), debtTx('2', 'expense', 300000, '2026-03-03', 'own')], h = H(l); same([h.loan, h.dsr], [900000, .3]);
+  same(H([...l, tx('3', 'transfer', 500000, '2026-03-04', { wid2: 'card' }), debtTx('4', 'expense', 400000, '2026-03-04', 'lent'), debtTx('5', 'income', 100000, '2026-03-05', 'lent'), debtTx('6', 'income', 800000, '2026-03-05', 'own'), debtTx('7', 'expense', 100, '2026-02-05', 'own')]), h);
+});
+test('สุขภาพการเงิน: ไม่มีรายรับเป็น null จ่ายเกินรับติดลบ', () => {
+  const l = [tx('1', 'expense', 4500000, '2026-03-02', { cid: 'carloan' })], z = H(l); same([z.rate, z.dsr, z.loan], [null, null, 4500000]); same(H([...l, earn()]).rate, -.5);
+});
+test('สุขภาพการเงิน: หมวดย่อยใต้หมวดผ่อนนับรวม รวมหมวดในกรุ และใช้หมวดที่ผู้ใช้เลือกแทนได้', () => {
+  const l = [earn(), tx('1', 'expense', 100, '2026-03-02', { cid: 'loan' }), tx('2', 'expense', 20, '2026-03-02', { cid: 'tv' }), tx('3', 'expense', 3, '2026-03-02', { cid: 'fuel' })];
+  same(H(l).loan, 120); same(get('loanCats()'), ['carloan', 'loan']);
+  try { run("store.set('loanCats', ['car', 'gone'])"); same([H(l).loan, get('loanCats()')], [3, ['car']]); run("store.set('loanCats', [])"); same(H(l).loan, 0, 'เลือกว่าไม่มีหมวดไหน'); } finally { run("store.set('loanCats', null)"); }
+});
+test('สุขภาพการเงิน: ตัวเลขกับคำอธิบายไม่ขัดกันตรงขอบเกณฑ์', () => {
+  same([[2000, 'floor'], [1996, 'floor'], [-1, 'floor'], [4000, 'ceil'], [4001, 'ceil'], [2900, 'floor'], [-1234567, 'floor']].map(([a, r]) => app('pctOf', a, 10000, r)), ['20%', '19.9%', '−0.1%', '40%', '40.1%', '29%', '−12,345.7%']);
+  same([.2, .1999, .1, .0999, 0, -.0001].map(r => app('saveLevel', r)[0]), ['ดี', 'พอใช้', 'พอใช้', 'ควรระวัง', 'ควรระวัง', 'ใช้เกินรายรับ']); same([.4, .4001].map(r => app('loanLevel', r)[0]), ['อยู่ในเกณฑ์ทั่วไป', 'สูงกว่าเกณฑ์ทั่วไป']);
+});
+
+// ---------- มีอะไรใหม่ ----------
+test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
+  for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }
+});
+test('NEWS: มีรุ่นปัจจุบัน เรียงจากใหม่ไปเก่า วันที่ถูกต้อง และมีข้อความทุกรุ่น', () => {
+  const N = get('NEWS'); assert.ok(N.some(n => n[0] === get('APP.version')), 'เพิ่มรายการของรุ่นนี้ใน NEWS (js/help.js)');
+  N.forEach(([v, d, l], i) => { assert.ok(/^\d+\.\d+\.\d+$/.test(v) && app('isISO', d) && l.length && l.every(x => x.trim() && !/[\n<]/.test(x)), v); if (i) assert.ok(app('cmpVer', N[i - 1][0], v) > 0, 'ลำดับ ' + v); });
+});
+test('newsSince: เฉพาะรุ่นที่ใหม่กว่าที่จำไว้ ไม่เกิน 3 รุ่นล่าสุด ไม่มีค่าที่จำไว้ไม่แสดงอะไร', () => {
+  const N = get('NEWS.filter(n => cmpVer(n[0], APP.version) <= 0).map(n => n[0])'), at = s => app('newsSince', s).map(n => n[0]);
+  same([at(null), at(undefined), at(get('APP.version')), at('99.0.0')], [[], [], [], []]); same(at(N[1]), [N[0]]); same(at(N[2]), N.slice(0, 2)); same(at('2.9.0'), N.slice(0, 3));
+});
+test('snapshot: มีเลขรุ่น และเลขรุ่นไม่เปลี่ยนผลการรวมข้อมูล', () => {
+  load({ ...base(), txns: [tx('1', 'expense', 100, TODAY, { mt: 5 })] }); const s = get('snapshot()'); same(s.ver, get('APP.version')); same(app('mergeOps', s), []); load(base()); same(app('mergeOps', s), app('mergeOps', without(s, 'ver')));
+});
+
+// ---------- ไอคอนแยกสองไฟล์ ----------
+const coreIcons = new Set(JSON.parse(vm.runInNewContext(read('js/icons.js') + ';JSON.stringify(Object.keys(ICONS))'))), allIcons = get('ICONS'); // coreIcons = โหลด js/icons.js ไฟล์เดียว
+test('ไอคอน: ทุกชื่อที่เขียนในโค้ดและ index.html อยู่ใน js/icons.js', () => {
+  const lack = [];
+  for (const f of SCRIPTS.filter(f => !/icons|fflate|qrcode/.test(f))) { const s = read(f); for (const m of s.matchAll(/(['"`])([a-z0-9][a-z0-9-]*)\1/g)) if (Object.hasOwn(allIcons, m[2]) && !coreIcons.has(m[2])) lack.push(`${f}: ${m[2]}`); for (const m of s.matchAll(/\bicon\('([^']+)'/g)) if (!coreIcons.has(m[1])) lack.push(`${f}: ${m[1]}`); }
+  for (const m of read('index.html').matchAll(/data-i="([^"]+)"/g)) if (!coreIcons.has(m[1])) lack.push('index.html: ' + m[1]);
+  same([...new Set(lack)], [], 'ย้ายไอคอนเหล่านี้จาก js/icons-more.js มาที่ js/icons.js: ' + lack);
+});
+test('ไอคอน: ข้อมูลตั้งต้น หมวดแนะนำ ข้อมูลตัวอย่าง เมนู และคู่มือ มีครบใน js/icons.js', () => {
+  const l = get(`[...[...EXP, ...INC].map(c => c[2]), ...defaultCats().filter(c => NEWCATS.has(c.id)).map(c => newCatIcon(c, false)), ...defaultWallets().map(w => w.icon), ...Object.values(KINDS).map(k => k[1]), ...['wallets', 'cats', 'goals'].flatMap(s => sampleData()[s].map(x => x.icon)), ...[NOCAT, DEBTCAT, TRCAT, NOWAL].map(c => c.icon), ...MORE.map(m => m[1]), ...HELP().map(h => h[1]), ...Object.values(SY_UI).map(x => x[0]), ...Object.values(OLDICON), 'circle-ellipsis', 'tag']`);
+  assert.ok(l.length > 100); same([...new Set(l)].filter(n => !coreIcons.has(n)), []);
+});
+test('ไอคอน: โหลดครบสองไฟล์แล้วเหมือนรุ่น 2.19.0 ทุกรูป ไม่ซ้ำ และไม่ใช่ทั้งหมดอยู่ในไฟล์แรก', () => {
+  // ค่าตรวจของ 1,028 รูปในรุ่น 2.19.0 เพิ่มไอคอนใหม่ได้โดยเติมชื่อใน added ห้ามแก้รูปเดิม
+  const added = [], old = Object.entries(allIcons).filter(([n]) => !added.includes(n)).sort((a, b) => a[0] < b[0] ? -1 : 1), more = JSON.parse(vm.runInNewContext('const ICONS = {};' + read('js/icons-more.js') + ';JSON.stringify(Object.keys(ICONS))'));
+  same(old.length, 1028); same(createHash('sha256').update(JSON.stringify(old)).digest('hex'), '79a0949b1b00d14aec810c10dd5f596891222fb92d93a556d1d071b1650b75ab'); same(more.filter(n => coreIcons.has(n)), [], 'ซ้ำสองไฟล์'); same(coreIcons.size + more.length, Object.keys(allIcons).length); assert.ok(coreIcons.size < 200, 'ไฟล์แรกใหญ่เกินไป');
+  for (const f of ['js/icons.js', 'js/icons-more.js']) assert.ok(/Lucide/.test(read(f)) && /ISC License/.test(read(f)) && /Copyright \(c\) 2020-2026 Paweł Kuna/.test(read(f)), 'หมายเหตุลิขสิทธิ์ ' + f);
+});
+test('ไอคอน: ทุกชื่อใน ICON_GROUPS และ ICON_OLD มีรูปจริง', () => same(get('[...ICON_GROUPS.flatMap(g => Object.keys(g[3])), ...Object.keys(ICON_OLD)]').filter(n => !Object.hasOwn(allIcons, n)), []));
+test('ไอคอน: กู้คืนไฟล์สำรองแล้วไอคอนที่ผู้ใช้เลือกเองยังอยู่', async () => {
+  const mine = Object.keys(allIcons).filter(n => !coreIcons.has(n)).slice(0, 3); load({ wallets: [wallet('a', { icon: mine[0] })], cats: [{ id: 'c', name: 'ค', type: 'expense', icon: mine[1], color: 0, kw: '', parent: null, order: 0 }], goals: [{ id: 'g', name: 'ป', target: 1, icon: mine[2], color: 0, log: [] }] });
+  const d = plain(await run("(async () => (await openBackup(await makeBackup(''))).data)()")); same([d.wallets[0].icon, d.cats[0].icon, d.goals[0].icon], mine);
+});
+
 // ---------- เลขรุ่นและไฟล์ออฟไลน์ ----------
 const sw = read('sw.js'), FILES = vm.runInNewContext(sw.match(/const FILES = (\[[^\]]*\])/)[1]);
 test('เลขรุ่นใน js/core.js ตรงกับ sw.js', () => same(sw.match(/CACHE = 'luea-kep-([^']+)'/)[1], get('APP.version')));
 test('sw.js: ทุกไฟล์ใน FILES มีอยู่จริง ครบทุกสคริปต์ และไม่มีไฟล์ทดสอบ', () => {
   for (const f of FILES) assert.ok(fs.existsSync(path.join(ROOT, f)), 'ไม่พบไฟล์ ' + f);
-  for (const f of SCRIPTS) assert.ok(FILES.includes(f), 'ไม่มีใน FILES: ' + f);
+  for (const f of [...SCRIPTS, 'js/icons-more.js']) assert.ok(FILES.includes(f), 'ไม่มีใน FILES: ' + f);
   assert.ok(!FILES.some(f => /^(\.\/)?(tests|\.github)\//.test(f)));
 });
 

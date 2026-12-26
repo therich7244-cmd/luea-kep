@@ -65,7 +65,14 @@ function mergeOps(R) {
 const snapshot = () => {
   const data = {}; for (const s of SY_STORES) data[s] = [...S[s]].sort((a, b) => a.id < b.id ? -1 : 1);
   const meta = { mt: S.meta.mt || 0 }; for (const k of SHARED) meta[k] = S.meta[k];
-  return { app: APP.id, schema: APP.schema, data, dels: Object.fromEntries([...DEL].sort((a, b) => a[0] < b[0] ? -1 : 1)), meta };
+  return { app: APP.id, schema: APP.schema, ver: APP.version, data, dels: Object.fromEntries([...DEL].sort((a, b) => a[0] < b[0] ? -1 : 1)), meta };
+};
+// อีกเครื่องใช้รุ่นใหม่กว่า: บอกครั้งเดียวต่อการเปิดแอพ และให้เบราว์เซอร์เริ่มโหลดรุ่นใหม่ไว้  ไฟล์จากรุ่นก่อน 2.20.0 ไม่มี ver
+let peerTold = false;
+const peerVer = v => {
+  if (peerTold || typeof v !== 'string' || cmpVer(v, APP.version) <= 0) return; peerTold = true;
+  if (!toast.kept) toast('อีกเครื่องใช้รุ่นใหม่กว่า เปิดแอปใหม่เพื่ออัปเดต', { act: 'reload', label: 'เปิดใหม่', keep: true });
+  navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => { /* ออฟไลน์ */ });
 };
 const cleanDels = d => { const o = {}; if (d && typeof d === 'object') for (const [k, t] of Object.entries(d)) if (/^[a-z]+\|[\w-]{1,80}$/.test(k) && Number.isSafeInteger(t) && t > 0) o[k] = t; return o; };
 const hashOf = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
@@ -130,12 +137,13 @@ const SY = {
     return good ? { got } : false;
   },
   async once(full) {
+    await loadIcons(); // ก่อน cleanData ทุกจุดด้านล่าง ถ้าโหลดไม่ได้ให้หยุดซิงก์รอบนี้ ไอคอนของผู้ใช้จะได้ไม่กลายเป็น tag
     let got = 0; const old = SY.rec.peers || {}, peers = {}, hint = SY.hint, files = (SY.hint = new Map(), await GD.list()).map(f => ({ ...f, ...hint.get(f.id) })), mine = `d-${SY.rec.dev}.gz`, seen = {};
     const own = files.filter(f => f.name === mine), pics = new Map(files.filter(f => f.name.startsWith('i-')).map(f => [f.name.slice(2), f.id]));
     for (const f of files) if (/^d-[\w-]+\.gz$/.test(f.name) && f.name !== mine) {
       const at = Date.parse(f.modifiedTime) || 0;
       if (!full && SY.rec.seen?.[f.id] === f.md5Checksum) { peers[f.id] = { ...old[f.id], at }; seen[f.id] = f.md5Checksum; continue; }
-      let R, who, n; try { const u = await GD.get(f.id), j = JSON.parse(new TextDecoder().decode(u[0] === 31 && u[1] === 139 ? fflate.gunzipSync(u) : u)); who = PEER[j.who] ? j.who : ''; n = j.data?.txns?.length || 0; if (j.app !== APP.id) throw 0; if (j.schema > APP.schema) throw Error('newer'); R = { data: cleanData(j.data), dels: cleanDels(j.dels), meta: { ...cleanMeta(j.meta), mt: Number.isSafeInteger(j.meta?.mt) ? j.meta.mt : 0 } }; } catch (e) { if (e instanceof Error && ['net', 'login', 'busy', 'newer'].includes(e.message)) throw e; peers[f.id] = { ...old[f.id], at, bad: true }; continue; } // ไฟล์เสียของเครื่องอื่นไม่ทำให้เครื่องนี้หยุด
+      let R, who, n; try { const u = await GD.get(f.id), j = JSON.parse(new TextDecoder().decode(u[0] === 31 && u[1] === 139 ? fflate.gunzipSync(u) : u)); who = PEER[j.who] ? j.who : ''; n = j.data?.txns?.length || 0; if (j.app !== APP.id) throw 0; peerVer(j.ver); if (j.schema > APP.schema) throw Error('newer'); R = { data: cleanData(j.data), dels: cleanDels(j.dels), meta: { ...cleanMeta(j.meta), mt: Number.isSafeInteger(j.meta?.mt) ? j.meta.mt : 0 } }; } catch (e) { if (e instanceof Error && ['net', 'login', 'busy', 'newer'].includes(e.message)) throw e; peers[f.id] = { ...old[f.id], at, bad: true }; continue; } // ไฟล์เสียของเครื่องอื่นไม่ทำให้เครื่องนี้หยุด
       const ops = mergeOps(R); got += ops.filter(o => o.s === 'txns').length;
       if (ops.length && !await commit(ops, '', { undo: false, merge: true })) throw Error('local');
       seen[f.id] = f.md5Checksum; peers[f.id] = { at, who, n };
@@ -194,7 +202,7 @@ const SY_UI = { off: ['cloud-off', 'เครื่องนี้ยังไ�
 const SY_ERR = {
   net: 'ติดต่อ Google ไม่ได้ รายการที่จดยังอยู่ในเครื่องครบ ลองใหม่เมื่อมีอินเทอร์เน็ต', login: 'Google ให้ยืนยันอีกครั้ง แตะปุ่มซิงก์เพื่อทำต่อ', busy: 'Google Drive ไม่ตอบรับตอนนี้ รายการที่จดยังอยู่ในเครื่องครบ ลองใหม่อีกครั้ง',
   full: 'พื้นที่ Google Drive เต็ม จึงยังส่งขึ้นไม่ได้ ข้อมูลในเครื่องยังอยู่ครบ', setup: 'เจ้าของเว็บยังไม่ได้เปิด Google Drive API ให้แอพนี้', newer: 'อีกเครื่องใช้แอพรุ่นใหม่กว่า อัปเดตแอพเครื่องนี้ก่อนแล้วซิงก์อีกครั้ง',
-  popup: 'เบราว์เซอร์ปิดกั้นหน้าต่างของ Google อนุญาตป๊อปอัปแล้วลองอีกครั้ง', scope: 'ยังไม่ได้อนุญาตให้เก็บข้อมูลใน Google Drive ติ๊กช่องอนุญาตแล้วลองอีกครั้ง', denied: 'Google ไม่อนุญาตการเชื่อมต่อ', local: 'บันทึกข้อมูลที่ได้จากเครื่องอื่นไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ',
+  popup: 'เบราว์เซอร์ปิดกั้นหน้าต่างของ Google อนุญาตป๊อปอัปแล้วลองอีกครั้ง', scope: 'ยังไม่ได้อนุญาตให้เก็บข้อมูลใน Google Drive ติ๊กช่องอนุญาตแล้วลองอีกครั้ง', denied: 'Google ไม่อนุญาตการเชื่อมต่อ', local: 'บันทึกข้อมูลที่ได้จากเครื่องอื่นไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ', icons: NO_ICONS,
 };
 // แถบเตือนหลังเปิดแอพใหม่: ยังไม่เห็นของเครื่องอื่นจนกว่าจะแตะซิงก์ เพราะ Google ให้สิทธิ์เป็นครั้งๆ
 const syncBar = () => `<div class="note-bar" id="sync-bar"${SY.state() === 'tap' && !SY.old() ? '' : ' hidden'}>${icon('cloud-upload')}<span>ยังไม่ได้ซิงก์ตั้งแต่เปิดแอพ รายการจากเครื่องอื่นอาจยังไม่ขึ้น</span><button data-act="syncNow">ซิงก์ตอนนี้</button></div>`;
