@@ -644,6 +644,28 @@ test('ระหว่างล็อก: ไม่ซิงก์อัตโน
   same([await r(true), await r(false)], [0, 2]);
 });
 
+// ---------- จัดการรูปใบเสร็จ ----------
+const pic = (id, n = 40) => ({ id, data: 'data:image/jpeg;base64,' + 'A'.repeat(n) });
+const ops2 = ids => app('picDelOps', ids);
+const album = () => load({ wallets: [wallet('a')], cats: get('defaultCats()'), files: [pic('p1', 400), pic('p2', 4000), pic('p3'), pic('p4', 800), pic('p5')], txns: [
+  tx('1', 'expense', 100, '2025-03-14', { fileId: 'p1' }), tx('2', 'expense', 200, '2025-03-15', { fileId: 'p2' }), tx('3', 'expense', 300, '2024-01-01', { fileId: 'p4' }), tx('4', 'expense', 400, '2026-03-01', { fileId: 'p4' }), tx('5', 'expense', 500, '2020-01-01'), tx('6', 'expense', 600, '2020-01-01', { fileId: 'ยังไม่ได้โหลด' })] });
+test('รูปใบเสร็จ: ขนาดคิดจากข้อความหลังจุลภาค และแสดงหน่วยถูก', () => {
+  for (const [n, v] of [[0, 0], [4, 3], [400, 300], [1398104, 1048578]]) same(app('picBytes', pic('x', n).data), v); same(app('picBytes', ''), 0);
+  for (const [b, v] of [[0, '0 KB'], [1, '1 KB'], [204800, '200 KB'], [1048576, '1.0 MB'], [2621440, '2.5 MB'], [1610612736, '1.5 GB']]) same(app('sizeText', b), v);
+});
+test('รูปใบเสร็จ: หารูปที่ไม่ได้ผูกกับรายการ และรูปเก่ากว่า 12 เดือนตามวันที่รายการ', () => {
+  album(); same(get('picFree()'), ['p3', 'p5']); same(get('picOld()'), ['p1'], 'ครบ 12 เดือนพอดียังไม่นับ และรูปที่มีรายการใหม่ใช้อยู่ไม่นับ');
+  same(get("picSort('size').map(p => p.id)"), ['p2', 'p4', 'p1', 'p3', 'p5']); same(get("picSort('date').map(p => p.id)"), ['p1', 'p2', 'p4', 'p3', 'p5'], 'เก่าก่อน รูปที่ไม่มีรายการอยู่ท้าย');
+});
+test('รูปใบเสร็จ: ลบแล้วล้าง fileId ทุกรายการที่ใช้รูปนั้น ไม่แตะรายการอื่น และเลิกทำได้', () => {
+  album(); const before = byId(get('S.txns')), l = ops2(['p4', 'p3', 'ไม่มี']); same(l.filter(o => o.s === 'files').map(o => [o.id, o.v]), [['p4', null], ['p3', null]]);
+  same(l.filter(o => o.s === 'txns').map(o => o.v), ['3', '4'].map(i => ({ ...before[i], fileId: null }))); same(l.length, 4); same(ops2([]), []);
+  const inv = run('l => apply(l)')(run(`(${JSON.stringify(l)})`)); same(get('S.files.map(f => f.id)'), ['p1', 'p2', 'p5']); same(get('S.txns.length'), 6); run('l => { apply(l); }')(inv); same(byId(get('S.txns')), before); same(get('S.files.length'), 5);
+});
+test('รูปใบเสร็จ: ลบผ่าน commit ได้ป้ายการลบให้เครื่องอื่นและ Drive ลบตาม', async () => {
+  album(); try { same(await run("(async () => { DB.memory = true; await commit(picDelOps(['p4'])); return JSON.stringify([DEL.has('files|p4'), DEL.has('txns|3'), get('txns', '3').fileId, get('txns', '3').mt > 0, get('txns', '1').mt === undefined]); })()"), '[true,false,null,true,true]'); } finally { run('DB.memory = false; undoOps = null; DEL.clear()'); }
+});
+
 // ---------- มีอะไรใหม่ ----------
 test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
   for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }

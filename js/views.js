@@ -283,11 +283,12 @@ V.data = () => ({
   <div class="grid">
   ${card('สำรองและกู้คืน', `<p>ไฟล์สำรองเก็บทุกอย่าง รวมรูปใบเสร็จ งบ และเป้าหมาย ใช้ย้ายไปเครื่องใหม่ได้</p><p class="mut">${S.meta.lastBackup ? `สำรองล่าสุด ${fDate(S.meta.lastBackup, { year: true })}` : 'ยังไม่เคยสำรอง'}</p><div class="btns"><button class="btn pri" data-act="backup">${icon('download')}สำรองข้อมูล</button><label class="btn file">${icon('upload')}กู้คืนจากไฟล์<input type="file" accept=".json,application/json" data-file="restore"></label></div>`)}
   ${syncCard()}
+  ${picCard()}
   ${card('ส่งออกไปใช้ต่อ', `<p>เลือกช่วงและตัวกรองที่หน้ารายการก่อนได้ แล้วส่งออกเฉพาะที่เห็น</p>${field('ส่งออก', `<select id="exp-what">${opts([['all', `ทุกรายการ (${nf0.format(S.txns.length)})`], ['view', `ตามตัวกรองในหน้ารายการ (${nf0.format(filtered().length)})`]], 'all')}</select>`)}<div class="btns"><button class="btn" data-act="xlsx">${icon('file-spreadsheet')}Excel พร้อมสรุป</button><button class="btn" data-act="csv">${icon('table')}CSV</button></div>`)}
   ${card('นำเข้าจากแอพอื่น', `<p>รับไฟล์ .xlsx และ .csv จาก Money Lover ธนาคาร หรือตารางที่ทำเอง คุณจับคู่คอลัมน์และดูตัวอย่างก่อนนำเข้าได้ รายการซ้ำจะถูกข้ามให้</p><div class="btns"><label class="btn pri file">${icon('upload')}เลือกไฟล์<input type="file" accept=".csv,.xlsx,.txt,.tsv" data-file="import"></label><button class="btn" data-act="tmpl">${icon('file-spreadsheet')}ไฟล์ตัวอย่าง</button></div>`)}
   ${card('รายงานปัญหา', `<div id="err-row">${errRow()}</div>`)}
   ${card('เริ่มใหม่', `<p>ลบข้อมูลทั้งหมดในเครื่องนี้ แล้วเริ่มจากศูนย์ ทำแล้วเรียกคืนไม่ได้ ถ้าไม่มีไฟล์สำรอง</p><div class="btns"><button class="btn dan" data-act="wipe">${icon('trash-2')}ลบข้อมูลทั้งหมด</button></div>`)}</div>`,
-  async mount() { try { const e = await navigator.storage.estimate(), p = await navigator.storage.persisted(), el = $('#store-info'); if (el) el.textContent = DB.memory ? 'เบราว์เซอร์นี้ปิดการเก็บข้อมูลไว้ ข้อมูลจะหายเมื่อปิดหน้า' : `ใช้พื้นที่ ${(e.usage / 1048576).toFixed(1)} MB · ${p ? 'เบราว์เซอร์รับรองว่าจะไม่ลบข้อมูลเอง' : 'เบราว์เซอร์อาจลบข้อมูลเองได้เมื่อพื้นที่ใกล้เต็ม ติดตั้งแอพลงหน้าจอหลักเพื่อลดความเสี่ยง'}`; } catch { /* ไม่รองรับ */ } },
+  async mount() { try { const e = await navigator.storage.estimate(), p = await navigator.storage.persisted(), el = $('#store-info'), q = $('#pic-q'); if (q && !DB.memory) q.textContent = picQuota(e); if (el) el.textContent = DB.memory ? 'เบราว์เซอร์นี้ปิดการเก็บข้อมูลไว้ ข้อมูลจะหายเมื่อปิดหน้า' : `ใช้พื้นที่ ${(e.usage / 1048576).toFixed(1)} MB · ${p ? 'เบราว์เซอร์รับรองว่าจะไม่ลบข้อมูลเอง' : 'เบราว์เซอร์อาจลบข้อมูลเองได้เมื่อพื้นที่ใกล้เต็ม ติดตั้งแอพลงหน้าจอหลักเพื่อลดความเสี่ยง'}`; } catch { /* ไม่รองรับ */ } },
 });
 V.options = () => {
   const m = S.meta;
