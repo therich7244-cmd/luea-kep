@@ -9,7 +9,15 @@ const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => b.
 const sum = (a, f = x => x) => a.reduce((t, x) => t + f(x), 0);
 const groupBy = (a, f) => { const m = new Map(); for (const x of a) { const k = f(x); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); } return m; };
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
-const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ICONS['circle-ellipsis']}</svg>`;
+const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"${ICONS[n] ? '' : ` data-n="${esc(n)}"`}>${ICONS[n] || ICONS['circle-ellipsis']}</svg>`; // data-n = ยังไม่มีรูป ใช้รูปสำรองไปก่อน
+
+// ---------- ไอคอนส่วนใหญ่อยู่ใน js/icons-more.js โหลดเมื่อต้องใช้ ----------
+const hasIcons = () => { try { return ICON_GROUPS.length > 0; } catch { return false; } };
+// ต้องรอให้เสร็จก่อนเรียก cleanData() และก่อนใช้ ICON_GROUPS หรือ ICON_OLD  โหลดครั้งเดียว ถ้าไม่สำเร็จเรียกใหม่ได้
+const loadIcons = () => loadIcons.p ||= hasIcons() ? Promise.resolve() : new Promise((ok, no) => {
+  const s = document.createElement('script'), fail = () => { loadIcons.p = null; s.remove(); no(Error('icons')); };
+  s.src = 'js/icons-more.js'; s.onload = () => hasIcons() ? ok() : fail(); s.onerror = fail; document.head.append(s);
+});
 
 // เทียบเลขรุ่นทีละส่วนแบบตัวเลข (2.9.0 เก่ากว่า 2.10.0) คืนค่าบวกเมื่อ a ใหม่กว่า b
 const cmpVer = (a, b) => { const [x, y] = [a, b].map(v => String(v).split('.').map(n => parseInt(n, 10) || 0)); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };

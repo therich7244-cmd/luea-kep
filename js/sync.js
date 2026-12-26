@@ -137,6 +137,7 @@ const SY = {
     return good ? { got } : false;
   },
   async once(full) {
+    await loadIcons(); // ก่อน cleanData ทุกจุดด้านล่าง ถ้าโหลดไม่ได้ให้หยุดซิงก์รอบนี้ ไอคอนของผู้ใช้จะได้ไม่กลายเป็น tag
     let got = 0; const old = SY.rec.peers || {}, peers = {}, hint = SY.hint, files = (SY.hint = new Map(), await GD.list()).map(f => ({ ...f, ...hint.get(f.id) })), mine = `d-${SY.rec.dev}.gz`, seen = {};
     const own = files.filter(f => f.name === mine), pics = new Map(files.filter(f => f.name.startsWith('i-')).map(f => [f.name.slice(2), f.id]));
     for (const f of files) if (/^d-[\w-]+\.gz$/.test(f.name) && f.name !== mine) {
@@ -201,7 +202,7 @@ const SY_UI = { off: ['cloud-off', 'เครื่องนี้ยังไ�
 const SY_ERR = {
   net: 'ติดต่อ Google ไม่ได้ รายการที่จดยังอยู่ในเครื่องครบ ลองใหม่เมื่อมีอินเทอร์เน็ต', login: 'Google ให้ยืนยันอีกครั้ง แตะปุ่มซิงก์เพื่อทำต่อ', busy: 'Google Drive ไม่ตอบรับตอนนี้ รายการที่จดยังอยู่ในเครื่องครบ ลองใหม่อีกครั้ง',
   full: 'พื้นที่ Google Drive เต็ม จึงยังส่งขึ้นไม่ได้ ข้อมูลในเครื่องยังอยู่ครบ', setup: 'เจ้าของเว็บยังไม่ได้เปิด Google Drive API ให้แอพนี้', newer: 'อีกเครื่องใช้แอพรุ่นใหม่กว่า อัปเดตแอพเครื่องนี้ก่อนแล้วซิงก์อีกครั้ง',
-  popup: 'เบราว์เซอร์ปิดกั้นหน้าต่างของ Google อนุญาตป๊อปอัปแล้วลองอีกครั้ง', scope: 'ยังไม่ได้อนุญาตให้เก็บข้อมูลใน Google Drive ติ๊กช่องอนุญาตแล้วลองอีกครั้ง', denied: 'Google ไม่อนุญาตการเชื่อมต่อ', local: 'บันทึกข้อมูลที่ได้จากเครื่องอื่นไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ',
+  popup: 'เบราว์เซอร์ปิดกั้นหน้าต่างของ Google อนุญาตป๊อปอัปแล้วลองอีกครั้ง', scope: 'ยังไม่ได้อนุญาตให้เก็บข้อมูลใน Google Drive ติ๊กช่องอนุญาตแล้วลองอีกครั้ง', denied: 'Google ไม่อนุญาตการเชื่อมต่อ', local: 'บันทึกข้อมูลที่ได้จากเครื่องอื่นไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ', icons: NO_ICONS,
 };
 // แถบเตือนหลังเปิดแอพใหม่: ยังไม่เห็นของเครื่องอื่นจนกว่าจะแตะซิงก์ เพราะ Google ให้สิทธิ์เป็นครั้งๆ
 const syncBar = () => `<div class="note-bar" id="sync-bar"${SY.state() === 'tap' && !SY.old() ? '' : ' hidden'}>${icon('cloud-upload')}<span>ยังไม่ได้ซิงก์ตั้งแต่เปิดแอพ รายการจากเครื่องอื่นอาจยังไม่ขึ้น</span><button data-act="syncNow">ซิงก์ตอนนี้</button></div>`;

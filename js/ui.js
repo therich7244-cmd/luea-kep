@@ -37,6 +37,12 @@ const clearBtn = f => `<button type="button" class="sx" data-act="clearText"${f 
 document.addEventListener('mousedown', e => { if (e.target.closest?.('.sx')) e.preventDefault(); }); // ช่องไม่เสียโฟกัสตอนแตะปุ่ม แป้นพิมพ์จึงไม่หุบ
 A.clearText = el => { const i = el.previousElementSibling; i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus({ preventScroll: true }); };
 const swatches = cur => `<div class="sw" role="radiogroup" aria-label="สี">${COLORS.map((_, i) => `<label style="--c:${color(i)}" title="${COLOR_NAMES[i]}"><input type="radio" name="color" value="${i}"${i === (cur | 0) ? ' checked' : ''} aria-label="สี${COLOR_NAMES[i]}"><i></i></label>`).join('')}</div>`;
+// รอไอคอนครบก่อนเปิดฟอร์มที่มีตัวเลือกไอคอน คืน false เมื่อโหลดไม่ได้ หรือกำลังรออยู่แล้ว (แตะซ้ำจะได้ไม่เปิดสองฟอร์ม)
+const NO_ICONS = 'โหลดไอคอนไม่สำเร็จ ต่ออินเทอร์เน็ตแล้วลองอีกครั้ง', WAIT_ICONS = 'กำลังโหลดไอคอน…';
+async function iconsReady() {
+  if (hasIcons()) return true; if (iconsReady.on) return false; iconsReady.on = true; const t = setTimeout(() => toast(WAIT_ICONS), 150);
+  try { await loadIcons(); if ($('#toast span')?.textContent === WAIT_ICONS) { clearTimeout(toast.t); toastEnd(); } return true; } catch { toast(NO_ICONS, { bad: true }); return false; } finally { clearTimeout(t); iconsReady.on = false; }
+}
 // ตัวเลือกไอคอน: เลือกกลุ่มก่อน แล้วเห็นเฉพาะกลุ่มนั้น หรือค้นหาข้ามทุกกลุ่ม; start = กลุ่มที่เปิดไว้ ถ้าไม่ระบุใช้กลุ่มของไอคอนปัจจุบัน
 const iconName = n => (ICON_GROUPS.map(g => g[3][n]).find(Boolean) || ICON_OLD[n]?.[1] || '').split(' ')[0];
 const iconGrid = (cur, col, start) => {
@@ -249,7 +255,8 @@ function formSheet({ title, body, del, onSave }) {
     if (matchMedia('(pointer:fine)').matches) $('.sb input:not([type=radio],[type=checkbox],[type=hidden])', d)?.focus();
   });
 }
-function editCat(id, type = 'expense') {
+async function editCat(id, type = 'expense') {
+  if (!await iconsReady()) return;
   const c = id ? get('cats', id) : { name: '', type, icon: 'tag', color: 0, kw: '', parent: null, order: nextOrder(type) }, kids = S.cats.filter(x => x.parent === id && id);
   const p = formSheet({
     title: id ? 'แก้ไขหมวด' : `หมวด${TYPES[type]}ใหม่`,
@@ -303,7 +310,8 @@ function editBudget(id) {
   draw(); $('[name=kind]', d).onchange = draw; $('#b-cats', d).onclick = async () => { const r = await pickCat({ type: 'expense', cur: cids, multi: true, title: 'เลือกหมวด (ไม่เลือก = ทั้งหมด)' }); if (r) { cids = r; draw(); } };
   return p;
 }
-function editGoal(id) {
+async function editGoal(id) {
+  if (!await iconsReady()) return;
   const g = id ? get('goals', id) : { name: '', target: 0, due: null, icon: 'target', color: 0, log: [] };
   return formSheet({
     title: id ? 'แก้ไขเป้าหมาย' : 'เป้าหมายใหม่',
