@@ -692,6 +692,20 @@ test('รูปใบเสร็จ: เลิกทำตอนเปิดซ
   assert.ok(a === b && a !== 'p4'); same(get(`get("files", "${a}").data`), old); same(get('S.txns.filter(t => t.fileId === "p4").length'), 0); same(get('get("txns", "1").fileId'), 'p1');
   merge({}, { 'files|p4': 99 }); same(get(`!!get("files", "${a}")`), true); run('DEL.clear()');
 });
+// ทำ f (ลบหรือแก้ผ่าน commit) แล้วกดเลิกทำแบบเดียวกับปุ่มใน toast จากนั้นรับป้ายการลบรูป p4 กลับมาจากอีกเครื่อง  คืน [ใช้ id เดิมไหม, มีรูปเดิมไหม] ของรายการ 3 และ 4
+const undoThen = async (f, on = true) => {
+  album(); const data = pic('p4', 800).data;
+  try {
+    run(`DB.memory = true; SY.rec = ${on ? "{ id: 'sync', on: true }" : 'null'}; globalThis.keepToast = toast; toast = () => {};`); await run(`(async () => { await (${f})(); await undo(); })()`);
+    if (on) merge({}, { 'files|p4': 9e15 }); return get('["3", "4"].map(i => get("txns", i)).map(t => [t.fileId, get("files", t.fileId)?.data])').map(([id, d]) => [id === 'p4', d === data]);
+  } finally { run('toast = keepToast; SY.rec = null; SY.pending = false; DB.memory = false; undoOps = null; DEL.clear()'); }
+};
+test('รูปใบเสร็จ: ลบรายการหรือเอารูปออก แล้วเลิกทำหลังอีกเครื่องรับการลบไปแล้ว รูปยังอยู่', async () => {
+  const back = [[false, true], [false, true]];
+  same(await undoThen("() => delTx(['3', '4'])"), back, 'ลบรายการ'); same(await undoThen("() => commit(picDelOps(['p4']))"), back, 'หน้าจัดการรูป');
+  same(await undoThen("() => commit([up('files', { id: 'n', data: get('files', 'p1').data }), rm('files', 'p4'), ...['3', '4'].map(i => up('txns', { ...get('txns', i), fileId: 'n' }))])"), back, 'เปลี่ยนรูป');
+  same(await undoThen("() => delTx(['3', '4'])", false), [[true, true], [true, true]], 'ไม่ได้เปิดซิงก์ ใช้ id เดิม');
+});
 test('รูปใบเสร็จ: ลบผ่าน commit ได้ป้ายการลบให้เครื่องอื่นและ Drive ลบตาม', async () => {
   album(); try { same(await run("(async () => { DB.memory = true; await commit(picDelOps(['p4'])); return JSON.stringify([DEL.has('files|p4'), DEL.has('txns|3'), get('txns', '3').fileId, get('txns', '3').mt > 0, get('txns', '1').mt === undefined]); })()"), '[true,false,null,true,true]'); } finally { run('DB.memory = false; undoOps = null; DEL.clear()'); }
 });
