@@ -649,6 +649,7 @@ test('sw.js: ทุกไฟล์ใน FILES มีอยู่จริง �
   for (const f of [...SCRIPTS, 'js/icons-more.js']) assert.ok(FILES.includes(f), 'ไม่มีใน FILES: ' + f);
   assert.ok(!FILES.some(f => /^(\.\/)?(tests|\.github)\//.test(f)));
 });
+test('ราก repo ไม่มีไฟล์ติดตั้งของ Python (.whl)', () => same(fs.readdirSync(ROOT).filter(f => /\.whl$/i.test(f)), []));
 
 // ---------- รัน ----------
 // ข้ามข้อที่โค้ดเดิมยังผิดด้วย skip('ชื่อข้อ', 'เหตุผล')
