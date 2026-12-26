@@ -696,6 +696,40 @@ test('รูปใบเสร็จ: ลบผ่าน commit ได้ป้�
   album(); try { same(await run("(async () => { DB.memory = true; await commit(picDelOps(['p4'])); return JSON.stringify([DEL.has('files|p4'), DEL.has('txns|3'), get('txns', '3').fileId, get('txns', '3').mt > 0, get('txns', '1').mt === undefined]); })()"), '[true,false,null,true,true]'); } finally { run('DB.memory = false; undoOps = null; DEL.clear()'); }
 });
 
+// ---------- รอเบิกคืน ----------
+const claimBase = (x = {}) => load({ wallets: [wallet('a')], cats: get('defaultCats()').map(c => ({ ...c, ...x[c.id] })), txns: [
+  tx('1', 'expense', 25000, '2026-03-05', { cid: 'transport', note: 'ค่าแท็กซี่ #รอเบิก #งานA' }), tx('2', 'expense', 40000, '2026-02-13', { note: '#รอเบิก' }), tx('3', 'expense', 10050, TODAY, { note: 'ซื้อของ#รอเบิก,ด่วน' }),
+  tx('4', 'expense', 99900, '2026-01-01', { note: 'x #รอเบิกบริษัท' }), tx('5', 'income', 88800, '2026-01-01', { note: 'x #รอเบิก' }), tx('6', 'expense', 77700, '2026-01-01', { note: 'รอเบิก' }), tx('7', 'expense', 5000, '2026-01-02', { note: 'x #เบิกแล้ว' }), tx('8', 'transfer', 5000, '2026-01-02', { wid2: 'b', note: 'x #รอเบิก' })] });
+test('claims: เฉพาะรายจ่ายที่มีแท็ก #รอเบิก ทั้งคำ เก่าก่อน พร้อมยอดรวม จำนวน และวันของรายการเก่าสุด', () => {
+  claimBase(); const c = app('claims'); same([c.list.map(t => t.id), c.sum, c.n, c.days], [['2', '1', '3'], 75050, 3, 30]); same(get('claimed().map(t => t.id)'), ['7']);
+  load({ txns: [tx('1', 'expense', 100, '2026-03-20', { note: '#รอเบิก' })] }); same(app('claims').days, 0); load(base()); same(app('claims'), { list: [], n: 0, sum: 0, days: 0 });
+  load({ txns: [tx('1', 'expense', 100, TODAY, { note: '#A' })] }); same(app('hasTag', 'x #ทริปA', '#ทริปa'), true, 'ไม่สนตัวพิมพ์');
+});
+test('สวิตช์รอเบิกคืน: เติมและลบแท็กโดยไม่แตะแท็กอื่น และไม่ทิ้งช่องว่างเกิน', () => {
+  for (const [a, b] of [['', '#รอเบิก'], ['ค่ารถ', 'ค่ารถ #รอเบิก'], ['ค่ารถ ', 'ค่ารถ #รอเบิก'], ['ค่ารถ #งาน', 'ค่ารถ #งาน #รอเบิก'], ['ค่ารถ #รอเบิก', 'ค่ารถ #รอเบิก'], ['#รอเบิกบริษัท', '#รอเบิกบริษัท #รอเบิก']]) same(app('addTag', a, '#รอเบิก'), b, a);
+  for (const [a, b] of [['#รอเบิก', ''], ['ค่ารถ #รอเบิก', 'ค่ารถ'], ['ค่ารถ #รอเบิก #งาน', 'ค่ารถ #งาน'], ['#รอเบิก ค่ารถ', 'ค่ารถ'], ['ค่า  รถ #งาน #รอเบิก', 'ค่า  รถ #งาน'], ['#งาน#รอเบิก', '#งาน'], ['ก #รอเบิก#งาน', 'ก #งาน'], ['ก #รอเบิก, ข', 'ก, ข'], ['ก #รอเบิก #รอเบิก ข', 'ก ข'], ['ก  #รอเบิกบริษัท ', 'ก  #รอเบิกบริษัท '], ['ก #งาน ', 'ก #งาน ']]) same(app('dropTag', a, '#รอเบิก'), b, a);
+  same([app('swapTag', 'ค่ารถ #รอเบิก #งาน'), app('showNote', 'ค่ารถ #เบิกแล้ว #งาน')], ['ค่ารถ #งาน #เบิกแล้ว', 'ค่ารถ #งาน']);
+});
+test('ได้เงินคืนแล้ว: รายรับหนึ่งรายการหมวดคืนเงิน และเปลี่ยนแท็กเฉพาะรายการที่เลือก', () => {
+  claimBase(); const o = app('claimOps', ['1', '2', '6', 'ไม่มี'], { amt: 60000, wid: 'a', date: '2026-03-14' }), [inc, ...rest] = o;
+  same([inc.s, inc.v.type, inc.v.amt, inc.v.cid, inc.v.wid, inc.v.date, inc.v.note, inc.v.noReport], ['txns', 'income', 60000, 'refund', 'a', '2026-03-14', 'ได้เงินเบิกคืน 2 รายการ', false]);
+  same(rest.map(x => [x.s, x.id, x.v.note, x.v.amt, x.v.type]), [['txns', '2', '#เบิกแล้ว', 40000, 'expense'], ['txns', '1', 'ค่าแท็กซี่ #งานA #เบิกแล้ว', 25000, 'expense']]);
+  for (const x of [{ refund: { off: true } }, { refund: { type: 'expense' } }]) { claimBase(x); same(app('claimOps', ['1'], { amt: 1, wid: 'a', date: TODAY })[0].v.cid, 'otherin'); }
+  same(app('claimOps', ['6'], { amt: 1, wid: 'a', date: TODAY }), []);
+  same([app('claimGap', 100, 100), app('claimGap', 10000, 25000).includes('น้อยกว่า'), app('claimGap', 25000, 10000).includes('150')], ['', true, true]);
+});
+test('ได้เงินคืนแล้ว: กดเลิกทำครั้งเดียวกลับเหมือนเดิมทั้งหมด', async () => {
+  claimBase(); run('DB.memory = true; toast = () => {}; globalThis.render = () => {};'); const was = get('[...S.txns].sort((a, b) => a.id < b.id ? -1 : 1)');
+  await run("commit(claimOps(['1', '3'], { amt: 35050, wid: 'a', date: today() }), 'x')"); same([app('claims').n, get('claimed().length'), get('S.txns.length'), get('balances().get("a")')], [1, 3, 9, 35050 + 88800 - 25000 - 40000 - 10050 - 99900 - 77700 - 5000 - 5000]);
+  await run('undo()'); same(get('[...S.txns].sort((a, b) => a.id < b.id ? -1 : 1)').map(({ mt, ...t }) => t), was); run('DB.memory = false');
+});
+test('แท็กรอเบิกไม่มีผลกับช่องจดเร็ว และรายการที่จดซ้ำไม่ติด #เบิกแล้ว', () => {
+  same(line('ค่าแท็กซี่ไปลูกค้า 250 #รอเบิก'), [['expense', 25000, TODAY, 'transport']]); same(app('parseLine', 'ค่าแท็กซี่ไปลูกค้า 250 #รอเบิก')[0].note, 'ค่าแท็กซี่ไปลูกค้า #รอเบิก');
+  for (const s of ['ค่าแท็กซี่ 250', 'กาแฟ 65 เงินสด', 'ทิป 20', 'ได้ทิป 100', 'รับเงินคืน 200', 'ข้าว 50 กาแฟ 65', '+500 ขายของ', 'ของแปลกๆ 90']) same(line(s + ' #รอเบิก'), line(s), s);
+  load({ wallets: [wallet('a')], cats: get('defaultCats()'), txns: [tx('1', 'expense', 5000, TODAY, { cid: 'gift', note: 'ค่าแท็กซี่ #เบิกแล้ว' }), tx('2', 'expense', 5000, TODAY, { cid: 'gift', note: 'ค่าแท็กซี่' })] });
+  same(app('parseLine', 'ค่าแท็กซี่ 250 #รอเบิก')[0].cid, 'gift', 'เคยจดข้อความนี้ในหมวดอื่น'); same(get("tops('expense').map(x => [x.t.note, x.label])"), [['ค่าแท็กซี่', 'ค่าแท็กซี่']]);
+});
+
 // ---------- มีอะไรใหม่ ----------
 test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
   for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }
@@ -703,6 +737,12 @@ test('cmpVer: เทียบเลขรุ่นแบบตัวเลขท
 test('NEWS: มีรุ่นปัจจุบัน เรียงจากใหม่ไปเก่า วันที่ถูกต้อง และมีข้อความทุกรุ่น', () => {
   const N = get('NEWS'); assert.ok(N.some(n => n[0] === get('APP.version')), 'เพิ่มรายการของรุ่นนี้ใน NEWS (js/help.js)');
   N.forEach(([v, d, l], i) => { assert.ok(/^\d+\.\d+\.\d+$/.test(v) && app('isISO', d) && l.length && l.every(x => x.trim() && !/[\n<]/.test(x)), v); if (i) assert.ok(app('cmpVer', N[i - 1][0], v) > 0, 'ลำดับ ' + v); });
+});
+// เพิ่มฟีเจอร์ใหม่เมื่อไร ให้เติมคำของฟีเจอร์นั้นในรายการนี้ และอธิบายไว้ใน HELP (js/help.js) ไม่นับ NEWS
+const HELP_WORDS = ['ช่องจดเร็ว', 'พูดแทนพิมพ์', 'ใช้บ่อย', '#แท็ก', 'แยกบิลเป็นหลายหมวด', 'เมนูด่วน', 'จ่ายบิลบัตร', 'ตัดรอบ', 'หมวดแนะนำ', 'คำอธิบายหมวด', 'เรียงลำดับหมวด', 'เก็บเข้ากรุ', 'ช่วยจัดหมวด', 'เส้นประ', 'สุขภาพการเงิน', 'ภาระผ่อนหนี้', 'สรุปปี', 'งบประมาณ', 'เป้าหมายออม', 'รายการประจำ', 'ปฏิทินมือถือ', 'หนี้และให้ยืม', 'เงินล่วงหน้า', 'โหมดเดินทาง', 'ซิงก์', 'สำรองข้อมูล', 'จัดการรูป', 'Money Lover', 'รายงานปัญหา', 'คัดลอกรายละเอียด', 'ใช้ชั่วคราวโดยไม่บันทึก', 'รหัสล็อก', 'ลืมรหัส', 'ติดตั้ง', 'มีอะไรใหม่', 'สรุปต้นเดือน', 'ไม่ได้ใช้เงิน', '1.5k', '12,50', 'ทิป', 'รับเงินคืน', 'รอเบิก', 'ได้เงินคืนแล้ว'];
+test('ทุกฟีเจอร์มีในคู่มือ', () => {
+  const h = get('HELP()'), all = h.map(x => x[2] + ' ' + x[3]).join(' ').replace(/<[^>]*>/g, ''); same(HELP_WORDS.filter(w => !all.includes(w)), []);
+  same(new Set(h.map(x => x[0])).size, h.length); const code = SCRIPTS.map(read).join('\n'); same(h.filter(x => !code.includes(`V.${x[4][0]} = `)).map(x => x[0]), [], 'ปุ่มไปหน้าที่ไม่มีจริง');
 });
 test('newsSince: เฉพาะรุ่นที่ใหม่กว่าที่จำไว้ ไม่เกิน 3 รุ่นล่าสุด ไม่มีค่าที่จำไว้ไม่แสดงอะไร', () => {
   const N = get('NEWS.filter(n => cmpVer(n[0], APP.version) <= 0).map(n => n[0])'), at = s => app('newsSince', s).map(n => n[0]);

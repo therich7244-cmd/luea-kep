@@ -33,8 +33,8 @@ function matchKw(text, type = null, skip = null) {
   return { cat, len: cat ? len : 0 };
 }
 function guessCat(note, type = null) {
-  const q = note.toLowerCase().trim(); if (!q) return null;
-  const past = sorted().find(t => { if (!t.note || t.note.toLowerCase().trim() !== q) return false; const c = get('cats', t.cid); return c && !offCat(c) && (!type || c.type === type); }); // เคยจดข้อความนี้ ใช้หมวดเดิม
+  const q = showNote(note).toLowerCase().trim(); if (!q) return null; // แท็กรอเบิกไม่มีผลกับการเดาหมวด
+  const past = sorted().find(t => { if (!t.note || showNote(t.note).toLowerCase().trim() !== q) return false; const c = get('cats', t.cid); return c && !offCat(c) && (!type || c.type === type); }); // เคยจดข้อความนี้ ใช้หมวดเดิม
   return past ? get('cats', past.cid) : matchKw(q, type).cat;
 }
 // จำคำใหม่เมื่อผู้ใช้เลือกหมวดเอง: เติมคำลงใน "คำที่ช่วยเดาหมวดนี้" ซึ่งผู้ใช้เห็นและแก้ได้ คืน { ops, word }
