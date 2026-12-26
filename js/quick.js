@@ -93,13 +93,15 @@ function markWallets(s, refs) {
 // คำเรียกสกุลเงินที่ต่อท้ายหรือนำหน้ายอด เช่น 1200 เยน, $12, usd 5 (รายชื่ออยู่ใน js/fx.js ซึ่งโหลดทีหลัง จึงสร้างเมื่อเรียกใช้)
 const curWords = () => [...FX.words.keys()].filter(w => w !== 'บาท').sort((a, b) => b.length - a.length).map(rx).join('|');
 const once = f => { let v; return () => v ??= f(); };
-const AMT_RE = once(() => new RegExp(String.raw`(^|[^\d.,/:\-+A-Za-z])([+\-−]\s?)?฿?\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)((?:[+*×x÷]\d+(?:\.\d{1,2})?)*)\s*(k(?![a-z])|พัน|หมื่น|แสน|ล้าน)?(?:\s*(บาท|฿|บ\.|\.-|,-)|\s*(บ)(?=\s|$)|\s*(${curWords()})(?=[\s,;\uE100-\uE1FF]|$)|(?=[\s,;\uE100-\uE1FF]|$))`, 'gi'));
-const CUR_PRE = once(() => new RegExp(String.raw`(^|\s)(${[...FX.words.keys()].filter(w => w.length < 4 && !/[ก-๙]/.test(w)).sort((a, b) => b.length - a.length).map(rx).join('|')})\s?(\d[\d,]*(?:\.\d{1,2})?)(?=\s|$)`, 'gi'));
+// ตัวเลขอ่านแบบเดียวกับ parseAmount: จุลภาคตามด้วยเลข 1-2 หลักแล้วจบตัวเลขเป็นทศนิยม (12,50 และ 1.234,50) นอกนั้นเป็นหลักพัน
+const DEC = String.raw`,\d{1,2}(?![.,]?\d)`, EURO = String.raw`\d{1,3}(?:\.\d{3})+${DEC}`;
+const AMT_RE = once(() => new RegExp(String.raw`(^|[^\d.,/:\-+A-Za-z])([+\-−]\s?)?฿?\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|${EURO}|\d+(?:\.\d{1,2}|${DEC})?)((?:[+*×x÷]\d+(?:\.\d{1,2}|${DEC})?)*)\s*(k(?![a-z])|พัน|หมื่น|แสน|ล้าน)?(?:\s*(บาท|฿|บ\.|\.-|,-)|\s*(บ)(?=\s|$)|\s*(${curWords()})(?=[\s,;\uE100-\uE1FF]|$)|(?=[\s,;\uE100-\uE1FF]|$))`, 'gi'));
+const CUR_PRE = once(() => new RegExp(String.raw`(^|\s)(${[...FX.words.keys()].filter(w => w.length < 4 && !/[ก-๙]/.test(w)).sort((a, b) => b.length - a.length).map(rx).join('|')})\s?(${EURO}|\d[\d,]*(?:\.\d{1,2})?)(?=\s|$)`, 'gi'));
 const CUR_DIV = once(() => new RegExp(String.raw`(\d)( ?(?:บาท|${curWords()}))? ?หาร ?(\d{1,2})(?: ?คน)?(?= |$)`, 'gi'));
 function findAmounts(s) {
   const out = [], re = AMT_RE();
   for (const m of s.matchAll(re)) {
-    const at = m.index + m[1].length, end = m.index + m[0].length, unit = !!(m[6] || m[7] || m[8]), v = calc(m[3] + m[4].replace(/x/gi, '*'));
+    const at = m.index + m[1].length, end = m.index + m[0].length, unit = !!(m[6] || m[7] || m[8]), v = calc((m[3] + m[4]).replace(/[\d.,]+/g, n => parseAmount(n) / 100).replace(/x/gi, '*'));
     if (!v) continue;
     out.push({ at, end, unit, cur: m[8] ? FX.code(m[8]) : null, word: m[8], plus: (m[2] || '').trim() === '+', amt: Math.round(v * ({ k: 1e3, พัน: 1e3, หมื่น: 1e4, แสน: 1e5, ล้าน: 1e6 }[(m[5] || '').toLowerCase()] || 1)), count: !unit && !m[5] && (new RegExp(`^\\s*(?:${UNITS})(?=[\\s\\uE100-\\uE1FF]|$)(?!\\s*\\d+\\s*$)`, 'i').test(s.slice(end)) || new RegExp(`(?:${LABELS})\\s*$`).test(s.slice(0, at))) });
   }
@@ -124,11 +126,15 @@ function splitItems(s, one) {
       let to = a.end; if (i === l.length - 1) to = p.length; else { const m = p.slice(a.end).match(/^(?:\s*(?:[\uE100-\uE1FF]|#\S+))+/); if (m) to += m[0].length; } // วัน กระเป๋า และแท็กที่ตามหลังยอด เป็นของช่วงนี้
       segs.push({ text: text + ' ' + p.slice(a.end, to), a }); from = to;
     });
-    const ok = segs.length === l.length && segs.every(x => word(x.text) && (x.a.unit || matchKw(word(x.text)).cat || readDebt(word(x.text))));
+    const ok = segs.length === l.length && segs.every(x => word(x.text) && (x.a.unit || matchKw(word(x.text)).cat || TIP.test(x.text) || readDebt(word(x.text))));
     return ok ? segs : [pick(p)];
   });
 }
 const MONEY = '(?:เงิน|ตังค์|ตัง)?';
+// ทิปและเงินคืน รู้ชนิดจากคำในประโยคก่อนเดาหมวด เพราะคำว่า ทิป และ คืนเงิน อยู่ในคำค้นของหมวดรายรับ
+const TIP = /ทิป/, GOT = /^(?:ได้รับ|ได้|รับ)/, BACK = new RegExp(`${GOT.source}\\s*${MONEY}คืน|เงินคืน|แคชแบ็?[กค]|cashback|คืนภาษี|refund`, 'i');
+const GIVEBACK = new RegExp(`^(?:จ่าย)?คืน${MONEY}\\s*ให้|คืน${MONEY}\\s*ให้\\s*\\S`); // คืนเงินให้แม่ (เราจ่าย) ต่างจาก แม่คืนเงินให้ (เราได้)
+const flowOf = t => TIP.test(t) ? (GOT.test(t) ? 'income' : 'expense') : GIVEBACK.test(t) ? 'expense' : BACK.test(t) ? 'income' : null;
 function readDebt(t) {
   const same = (dir, p) => S.debts.filter(d => d.dir === dir && d.person.trim().toLowerCase() === p.toLowerCase()).map(d => [d, debtInfo(d).left]).find(x => x[1] > 0); let m;
   t = t.replace(/#\S+/g, '').trim(); const me = /^(?:ผม|ฉัน|เรา|หนู)(?=ยืม|ให้|คืน)/; t = t.replace(me, '');
@@ -157,6 +163,7 @@ const toBase = x => { if (!x.fx) return; x.fx.r = FX.peek(x.fx.c, x.date || toda
 function parseLine(text, { one = false } = {}) {
   if (!/[\d๐-๙]/.test(text)) text = spokenNums(text); // ไม่มีตัวเลขเลย เช่น “กาแฟหกสิบห้าบาท”
   const refs = [], src = ' ' + thaiDigits(text).replace(/[\uE000-\uF8FF]/g, '').replace(/−/g, '-').replace(/\s+/g, ' ').replace(CUR_PRE(), '$1$3 $2').replace(CUR_DIV(), '$1÷$3$2').trim() + ' ';
+  let paid = null; // หมวดของรายจ่ายก่อนหน้าในบรรทัดเดียวกัน
   const items = splitItems(markWallets(markDates(src, refs), refs), one).map(({ text: seg, a }) => {
     const R = [...seg.matchAll(MARK)].map(m => refs[m[0].charCodeAt(0) - 0xE100]), W = R.filter(r => r.k === 'wal'), plus = !!a?.plus || /^\s*\+/.test(seg);
     let t = seg.replace(MARK, ' ').replace(/^\s*[+\-]/, '').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*|\s*[,;]$/g, '');
@@ -167,8 +174,10 @@ function parseLine(text, { one = false } = {}) {
     // "โอน" ลอยๆ แปลว่าจ่ายผ่านธนาคาร
     if (!x.wid && /(^|\s)โอน(เงิน|จ่าย)?(?=\s|$|ให้)/.test(t)) { x.wid = kindWallet('bank')?.id || null; if (x.wid) t = t.replace(/(^|\s)โอน(เงิน|จ่าย)?(?=\s|$)/, ' ').trim() || t; }
     const miss = W.find(r => r.miss); if (miss && !x.wid) { x.miss = miss.miss; t = `${t} ${miss.word}`.trim(); }
-    const income = plus || /^(ได้รับ|ได้|รับ)(เงิน|ตังค์|ตัง)/.test(t), g = guessCat(t, income ? 'income' : null);
-    return { ...x, note: t, type: g?.type || (income ? 'income' : 'expense'), cid: g?.id || (income ? 'otherin' : 'other') };
+    const flow = plus ? null : flowOf(t), income = plus || (flow ? flow === 'income' : /^(ได้รับ|ได้|รับ)(เงิน|ตังค์|ตัง)/.test(t)), g = guessCat(t, income ? 'income' : flow), type = g?.type || (income ? 'income' : 'expense'), back = get('cats', 'refund');
+    // ทิปที่เดาไม่ได้หรือเคยจดไว้แค่ “อื่นๆ” ใช้หมวดของรายจ่ายก่อนหน้า
+    const cid = (flow === 'expense' && TIP.test(t) && (!g || g.id === 'other') && paid) || g?.id || (flow === 'income' && !TIP.test(t) && back?.type === 'income' && !offCat(back) && 'refund') || (income ? 'otherin' : 'other');
+    if (type === 'expense') paid = cid; return { ...x, note: t, type, cid };
   });
   // วันหรือกระเป๋าที่บอกครั้งเดียวใช้กับทุกรายการ ถ้าบอกหลายครั้ง รายการที่ไม่ได้บอกใช้ของตัวก่อนหน้า
   const spread = (k, l) => { const v = l.filter(x => x[k]); if (!v.length) return; let cur = v[0][k]; for (const x of l) x[k] ? cur = x[k] : x[k] = cur; };

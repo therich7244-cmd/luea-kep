@@ -21,6 +21,11 @@ const newer = (a, b, s, ua, ub) => {
   if (s === 'cats' && mtOf(a) && !a.desc !== !b.desc) return !!a.desc;
   const x = canon(a), y = canon(b); return x > y;
 };
+// ช่องที่เพิ่มในรุ่นหลัง เครื่องรุ่นเก่าไม่รู้จักและตัดทิ้ง ช่องไหนที่เพิ่มในรุ่นต่อไปให้ใส่ไว้ที่นี่ { store: [ช่อง] }
+// ไม่มีคีย์ = เครื่องนั้นไม่รู้ข้อมูลนี้ จึงเติมจากอีกฝั่ง  ค่า '' = ผู้ใช้ลบเอง ให้ใช้ตามนั้น
+const LATE_FIELDS = { cats: ['desc'] }; // desc: รุ่น 2.14.0
+// คืนระเบียนที่ชนะ เติมช่องที่มันไม่รู้จัก เวลาแก้คงเดิม  ถ้าไม่มีอะไรต้องเติมคืนตัวเดิม (หมวดตั้งต้นที่ไม่เคยแก้ทั้งสองฝั่งไม่เติม ดู newer)
+const fillLate = (win, lose, s) => { const l = (LATE_FIELDS[s] || []).filter(k => mtOf(win) && win[k] === undefined && lose[k]); return l.length ? { ...win, ...Object.fromEntries(l.map(k => [k, lose[k]])) } : win; };
 // เงินที่กันไว้ในเป้าหมาย: รวมทุกครั้งที่กันจากทุกเครื่อง
 const logKeys = log => { const n = {}; return log.map(l => { if (l.id) return l; const k = `${l.date}_${l.amt}`; n[k] = (n[k] || 0) + 1; return { ...l, id: `${k}_${n[k]}`.replace('-', 'm') }; }); };
 const mergeLog = (a, b) => { const m = new Map(); for (const l of [...logKeys(a), ...logKeys(b)]) if (!m.has(l.id)) m.set(l.id, l); return [...m.values()].sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1); };
@@ -35,8 +40,8 @@ function mergeOps(R) {
     const k = key(s, v.id), o = get(s, v.id), dl = DEL.get(k) || 0;
     if (!o && s === 'cats' && idle.has(v.id)) continue;
     if (!o) { if (mtOf(v) > dl || !dl) ops.set(k, { s, id: v.id, v }); continue; }
-    const win = newer(v, o, s, s === 'wallets' && uR.has(v.id), s === 'wallets' && uS.has(o.id)) ? v : o;
-    if (s === 'goals') { const log = mergeLog(o.log || [], v.log || []); if (win === v || log.length !== (o.log || []).length) ops.set(k, { s, id: v.id, v: { ...win, log } }); } else if (win === v) ops.set(k, { s, id: v.id, v });
+    const win = newer(v, o, s, s === 'wallets' && uR.has(v.id), s === 'wallets' && uS.has(o.id)) ? v : o, out = fillLate(win, win === v ? o : v, s);
+    if (s === 'goals') { const log = mergeLog(o.log || [], v.log || []); if (out !== o || log.length !== (o.log || []).length) ops.set(k, { s, id: v.id, v: { ...out, log } }); } else if (out !== o) ops.set(k, { s, id: v.id, v: out });
   }
   for (const [k, t] of Object.entries(R.dels || {})) {
     const i = k.indexOf('|'), s = k.slice(0, i), id = k.slice(i + 1); if (!STORES.includes(s) || s === 'meta' || t <= (DEL.get(k) || 0)) continue;

@@ -162,6 +162,32 @@ test('ซิงก์: เครื่องใหม่ไม่ทำให้
   merge({ cats: all.map(c => c.id === 'toll' ? { ...c, mt: 9 } : c) }); same(get('S.cats.map(c => c.id)').filter(i => NEWIDS.includes(i)), ['elec', 'toll']);
 });
 
+// ---------- ซิงก์: คำอธิบายหมวดกับเครื่องรุ่นก่อน 2.14.0 ----------
+const food = (mt, x = {}) => oldCats({ food: { mt, ...x } }).filter(c => c.id === 'food'), syncOps = (cats, data = {}) => app('mergeOps', { data: { cats, ...data }, dels: {} });
+test('ซิงก์รุ่นเก่า: ระเบียนใหม่กว่าที่ไม่มีคีย์ desc ได้ชื่อและลำดับใหม่ แต่คำอธิบายเดิมยังอยู่', () => {
+  load({ cats: food(10, { desc: 'เดิม' }) }); merge({ cats: food(20, { name: 'ของกิน', order: 77 }) });
+  same(get('S.cats'), food(20, { name: 'ของกิน', order: 77, desc: 'เดิม' })); same(syncOps(food(20, { name: 'ของกิน', order: 77 })), [], 'รวมซ้ำไม่มีอะไรเปลี่ยน');
+});
+test('ซิงก์รุ่นเก่า: desc เป็นค่าว่างและใหม่กว่า แปลว่าผู้ใช้ลบเอง ไม่เติมคืนทั้งสองทาง', () => {
+  load({ cats: food(10, { desc: 'เดิม' }) }); merge({ cats: food(20, { desc: '' }) }); same(get('S.cats'), food(20, { desc: '' })); same(syncOps(food(10, { desc: 'เดิม' })), []);
+});
+test('ซิงก์รุ่นเก่า: ระเบียนในเครื่องใหม่กว่าแต่ไม่มีคีย์ desc ได้ op เติมคำอธิบาย', () => {
+  load({ cats: food(20, { name: 'ของกิน' }) }); const v = food(20, { name: 'ของกิน', desc: 'เดิม' })[0];
+  same(syncOps(food(10, { desc: 'เดิม' })), [{ s: 'cats', id: 'food', v }]); same(syncOps(food(10)), []); same(syncOps(food(10, { desc: '' })), []);
+});
+test('ซิงก์รุ่นเก่า: รวมไปกลับสองเครื่อง จบแล้วเหมือนกันและไม่มี op เพิ่ม', () => {
+  const X = food(10, { desc: 'เดิม' }), Y = food(20, { order: 77 }), none = food(20, { desc: '' });
+  for (const [a, b] of [[X, Y], [Y, X], [X, none], [none, X], [Y, none], [none, Y], [food(20, { desc: 'เดิม' }), Y]]) {
+    load({ cats: b }); merge({ cats: a }); const B = get('S.cats'); load({ cats: a }); merge({ cats: B }); const A = get('S.cats');
+    same(A, B); same(syncOps(B), []); load({ cats: B }); same(syncOps(A), []);
+  }
+});
+test('ซิงก์รุ่นเก่า: store อื่นไม่ถูกเติมช่อง ระเบียนที่ชนะเหมือนเดิมทุกช่อง', () => {
+  const t = [tx('x', 'expense', 100, TODAY, { mt: 10, desc: 'ก' }), tx('y', 'expense', 100, TODAY, { mt: 30 })], w = wallet('a', { mt: 10, desc: 'ก' }); load({ wallets: [w], txns: t });
+  const t2 = [tx('x', 'expense', 200, TODAY, { mt: 20 }), tx('y', 'expense', 200, TODAY, { mt: 20, desc: 'ข' })], w2 = wallet('a', { mt: 20, name: 'ใหม่' });
+  const l = app('mergeOps', { data: { wallets: [w2], txns: t2 }, dels: {} }); same(l.length, 2); same(l.find(o => o.s === 'wallets').v, w2); same(l.find(o => o.s === 'txns').v, t2[0]);
+});
+
 // ---------- เก็บหมวดเข้ากรุ ----------
 const mk = (id, x = {}) => ({ id, name: id, type: 'expense', icon: 'tag', color: 0, kw: '', parent: null, order: 0, off: false, ...x });
 const CAR = () => [mk('car', { name: 'รถ', order: 0 }), mk('fuel', { name: 'น้ำมัน', kw: 'เติมถัง', parent: 'car', order: 1000 }), mk('loan', { name: 'ผ่อนรถ', parent: 'car', order: 2000 }), mk('home', { name: 'บ้าน', order: 3000 }), mk('other', { name: 'อื่นๆ', order: 9000 })];
@@ -207,6 +233,35 @@ test('ช่องจดเร็ว: คำที่ผู้ใช้ตั้
 test('learnWord: ไม่เติมคำที่หมวดนั้นมีอยู่แล้วซ้ำ', () => {
   load({ cats: get('defaultCats()') }); same(app('learnWord', 'ค่าไฟ', 'bills').ops, []);
   const l = app('learnWord', 'ทางด่วน', 'transport').ops; same(l.map(o => [o.id, o.v.kw.split(' ').filter(w => w === 'ทางด่วน').length]), [['transport', 1], ['toll', 0]]); use(l); same(app('matchKw', 'ทางด่วน').cat.id, 'transport');
+});
+
+// ---------- ช่องจดเร็ว: ทิป เงินคืน และจุลภาคทศนิยม ----------
+const flow = (s, cats) => line(s, cats).map(r => [r[0], r[1], r[3]]);
+test('ช่องจดเร็ว: ทิปที่ให้เป็นรายจ่าย ทิปที่ได้เป็นรายรับ', () => {
+  for (const cats of [get('defaultCats()'), oldCats()]) for (const [s, ...want] of [
+    ['ให้ทิป 50', ['expense', 5000, 'other']], ['ทิป 20', ['expense', 2000, 'other']], ['จ่ายทิป 20', ['expense', 2000, 'other']], ['ได้ทิป 100', ['income', 10000, 'bonus']], ['ได้รับทิป 100', ['income', 10000, 'bonus']], ['รับทิป 100', ['income', 10000, 'bonus']], ['+ทิป 50', ['income', 5000, 'bonus']],
+    ['ค่าแท็กซี่ 120 ทิป 20', ['expense', 12000, 'transport'], ['expense', 2000, 'transport']], ['เงินเดือน 25000, ทิป 20', ['income', 2500000, 'salary'], ['expense', 2000, 'other']]]) same(flow(s, cats), want, s);
+  same(flow('ค่าแท็กซี่ 120 ทิป 20', get('defaultCats()').map(c => c.id === 'bonus' ? { ...c, off: true } : c)), [['expense', 12000, 'transport'], ['expense', 2000, 'transport']], 'เก็บหมวดโบนัสเข้ากรุแล้วยังแยกได้');
+});
+test('ช่องจดเร็ว: เงินคืนเป็นรายรับ คืนเงินให้คนอื่นเป็นรายจ่าย', () => {
+  for (const [s, type, amt, id] of [['รับคืน 200', 'income', 20000, 'refund'], ['ได้คืน 50', 'income', 5000, 'refund'], ['ได้รับเงินคืน 50', 'income', 5000, 'refund'], ['ได้เงินคืน 300', 'income', 30000, 'refund'], ['แคชแบ็ก 30', 'income', 3000, 'refund'], ['แคชแบค 30', 'income', 3000, 'refund'], ['Cashback 30', 'income', 3000, 'refund'], ['refund 30', 'income', 3000, 'refund'], ['คืนภาษี 900', 'income', 90000, 'refund'],
+    ['คืนเงินให้แม่ 500', 'expense', 50000, 'parents'], ['คืนเงินให้เอก 500', 'expense', 50000, 'other'], ['คืนให้เพื่อน 200', 'expense', 20000, 'other'], ['+คืนเงินให้แม่ 500', 'income', 50000, 'refund']]) same(flow(s), [[type, amt, id]], s);
+  const no = f => get('defaultCats()').flatMap(f); same(flow('รับคืน 200', no(c => c.id === 'refund' ? { ...c, off: true } : c)), [['income', 20000, 'otherin']], 'หมวดคืนเงินอยู่ในกรุ'); same(flow('รับคืน 200', no(c => c.id === 'refund' ? [] : c)), [['income', 20000, 'otherin']], 'ไม่มีหมวดคืนเงิน');
+});
+test('ช่องจดเร็ว: หนี้ การโอน และหมวดที่เคยเลือกเองยังทำงานเหมือนเดิม', () => {
+  const debt = (id, dir, person) => ({ id, dir, person, due: null, note: '' }), row = (d, type) => tx('t' + d, type, 50000, '2026-03-01', { wid: 'w-cash', debtId: d });
+  const set = (x = {}) => load({ wallets: get('defaultWallets()'), cats: get('defaultCats()'), ...x }), one = s => app('parseLine', s)[0];
+  set({ debts: [debt('d1', 'lend', 'ต้น'), debt('d2', 'borrow', 'แม่')], txns: [row('d1', 'expense'), row('d2', 'income')] });
+  same([one('ต้นคืนเงิน 500').type, one('ต้นคืนเงิน 500').debt?.id], ['income', 'd1']); same([one('คืนเงินให้แม่ 500').type, one('คืนเงินให้แม่ 500').debt?.id], ['expense', 'd2']); same([one('คืนเงินให้แม่ 900').type, one('คืนเงินให้แม่ 900').debt], ['expense', undefined], 'เกินหนี้ที่ค้าง');
+  same(one('ถอนเงิน 1000').type, 'transfer');
+  const past = (note, type, cid) => { set({ txns: [tx('p', type, 100, TODAY, { note, cid })] }); return [one(note + ' 50').type, one(note + ' 50').cid]; };
+  set({ txns: [tx('p', 'expense', 100, TODAY, { note: 'ทิป', cid: 'other' })] }); same(app('parseLine', 'ค่าแท็กซี่ 120 ทิป 20').map(r => r.cid), ['transport', 'transport'], 'เคยจดทิปไว้ในอื่นๆ');
+  same(past('ให้ทิป', 'expense', 'food'), ['expense', 'food']); same(past('รับคืน', 'income', 'side'), ['income', 'side']); same(past('ทิป', 'income', 'bonus'), ['expense', 'other'], 'ชนิดไม่ตรงกัน ไม่ใช้หมวดเดิม');
+});
+test('ช่องจดเร็ว: จุลภาคทศนิยมอ่านเหมือน parseAmount และไม่มีเศษค้างในบันทึก', () => {
+  load({ wallets: get('defaultWallets()'), cats: get('defaultCats()') }); const p = s => app('parseLine', s).map(r => [r.note, r.amt]);
+  for (const [n, v] of [['1,50', 150], ['12,50', 1250], ['12,5', 1250], ['1234,50', 123450], ['1.234,50', 123450], ['1.234.567,5', 123456750], ['๑๒,๕๐', 1250], ['1,500', 150000], ['1,234.50', 123450], ['1,234,567.25', 123456725], ['12.50', 1250], ['50', 5000]]) { same(p('ข้าว ' + n), [['ข้าว', v]], n); same(app('parseAmount', n), v, n); }
+  for (const [s, ...want] of [['ข้าว 50, กาแฟ 60', ['ข้าว', 5000], ['กาแฟ', 6000]], ['ข้าว 50,กาแฟ 40', ['ข้าว', 5000], ['กาแฟ', 4000]], ['ข้าว 1,50 กาแฟ 12,50', ['ข้าว', 150], ['กาแฟ', 1250]], ['iPhone 15 32000', ['iPhone 15', 3200000]], ['ข้าว 12,50 บาท', ['ข้าว', 1250]], ['ชานม 12,50x2', ['ชานม', 2500]], ['ข้าว 10+12,50', ['ข้าว', 2250]], ['ข้าว 1,5k', ['ข้าว', 150000]]]) same(p(s), want, s);
 });
 
 // ---------- ไฟล์สำรอง ----------
