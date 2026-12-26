@@ -1,7 +1,7 @@
 // จุดเริ่มแอพ: เส้นทาง เหตุการณ์ การนำเข้า ล็อก และติดตั้ง
 'use strict';
 var installEvt = null;
-const NAV = [['overview', 'house', 'ภาพรวม'], ['list', 'list-ordered', 'รายการ'], ['reports', 'chart-pie', 'รายงาน'], null, ['budgets', 'target', 'งบประมาณ'], ['goals', 'piggy-bank', 'เป้าหมายออม'], ['recurring', 'repeat', 'รายการประจำ'], ['debts', 'handshake', 'หนี้และให้ยืม'], null, ...MORE];
+const NAV = [['overview', 'house', 'ภาพรวม'], ['list', 'list-ordered', 'รายการ'], ['reports', 'chart-pie', 'รายงาน'], null, ['budgets', 'target', 'งบประมาณ'], ['goals', 'piggy-bank', 'เป้าหมายออม'], ['recurring', 'repeat', 'รายการประจำ'], ['debts', 'handshake', 'หนี้และให้ยืม'], ['ahead', 'calendar-clock', 'เงินล่วงหน้า'], null, ...MORE];
 const TABS = [['overview', 'house', 'ภาพรวม'], ['list', 'list-ordered', 'รายการ'], null, ['budgets', 'target', 'วางแผน'], ['reports', 'chart-pie', 'รายงาน']];
 const inPlan = r => PLAN.some(p => p[0] === r);
 const go = r => { if (location.hash === '#' + r) { ui.route = r; render(true); } else location.hash = r; };
