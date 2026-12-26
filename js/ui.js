@@ -122,6 +122,8 @@ function pickWallet({ cur, all = false, title = 'เลือกกระเป�
 }
 
 // ---------- ฟอร์มจดรายการ ----------
+// ตัวดูรูปใหญ่ ใช้ในฟอร์มนี้และหน้าจัดการรูป (js/photos.js)
+const seePhoto = src => sheet({ title: 'รูปใบเสร็จ', cls: 'photo', body: `<img alt="รูปใบเสร็จ" src="${src}">` });
 const lastWallet = () => (ui.wallet !== 'all' && ui.wallet) || (get('wallets', S.meta.lastWallet) && !walOf(S.meta.lastWallet).off && S.meta.lastWallet) || wallets()[0]?.id;
 const frequent = type => { const m = new Map(); for (const t of sorted().slice(0, 400)) if (t.type === type && t.cid) m.set(t.cid, (m.get(t.cid) || 0) + 1); const top = [...m].sort((a, b) => b[1] - a[1]).map(x => x[0]); return [...new Set([...top, ...catsBy(type).map(c => c.id)])].map(i => get('cats', i)).filter(c => c && !offCat(c)).slice(0, 7); };
 function txForm(init = {}) {
@@ -190,7 +192,7 @@ function txForm(init = {}) {
   };
   const drawPhoto = () => {
     $('#tx-photo', d).innerHTML = photo ? `<div class="ph"><button data-see aria-label="ดูรูปใหญ่"><img alt="รูปใบเสร็จ" src="${photo}"></button><button class="btn" data-rmph>${icon('trash-2')}ลบรูป</button></div>` : `<label class="btn file">${icon('camera')}แนบรูปใบเสร็จ<input type="file" accept="image/*" id="tx-file"></label>`;
-    $('[data-rmph]', d)?.addEventListener('click', () => { photo = null; f.fileId = null; drawPhoto(); }); $('[data-see]', d)?.addEventListener('click', () => sheet({ title: 'รูปใบเสร็จ', cls: 'photo', body: `<img alt="รูปใบเสร็จ" src="${photo}">` }));
+    $('[data-rmph]', d)?.addEventListener('click', () => { photo = null; f.fileId = null; drawPhoto(); }); $('[data-see]', d)?.addEventListener('click', () => seePhoto(photo));
     $('#tx-file', d)?.addEventListener('change', async e => { try { photo = await shrinkImage(e.target.files[0]); f.fileId = null; drawPhoto(); } catch { toast('เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ JPG หรือ PNG', { bad: true }); } });
   };
   // ใช้บ่อย: แตะแล้วได้บันทึก หมวด กระเป๋า และยอดถ้าจดยอดเดิมเป็นประจำ

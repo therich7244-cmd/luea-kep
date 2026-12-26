@@ -160,7 +160,7 @@ async function commit(ops, msg, { undo = true, merge = false } = {}) {
   if (!merge) ops = stampOps(ops); const del = tombs(ops), inv = apply(ops);
   try { await DB.write([...ops, ...del]); } catch (e) {
     apply(inv); render();
-    toast(e?.name === 'QuotaExceededError' ? 'พื้นที่ในเครื่องเต็ม จึงยังไม่ได้บันทึก ลองลบรูปใบเสร็จเก่าหรือเพิ่มพื้นที่ว่าง' : 'บันทึกไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ ลองอีกครั้ง', { bad: true });
+    const full = e?.name === 'QuotaExceededError'; toast(full ? 'พื้นที่ในเครื่องเต็ม จึงยังไม่ได้บันทึก ลองลบรูปใบเสร็จเก่าหรือเพิ่มพื้นที่ว่าง' : 'บันทึกไม่สำเร็จ ข้อมูลเดิมยังอยู่ครบ ลองอีกครั้ง', { bad: true, ...(full && S.files.length && !atLock() ? { act: 'photos', label: 'จัดการรูป' } : {}) });
     return false;
   }
   for (const o of del) o.v ? DEL.set(o.k, o.v.t) : DEL.delete(o.k);

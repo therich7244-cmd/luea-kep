@@ -32,12 +32,14 @@ function route() { let r = location.hash.slice(1); if (r === 'add') { history.re
 
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && A[el.dataset.act]) { if (el.tagName !== 'A') e.preventDefault(); A[el.dataset.act](el, e); } });
 document.addEventListener('change', e => { const c = e.target.dataset.ch, f = e.target.dataset.file; if (c && C[c]) C[c](e.target.value); if (f && e.target.files[0]) { A[f](e.target.files[0]); e.target.value = ''; } });
-document.addEventListener('keydown', e => { if ((DB.bad && !DB.memory) || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,select,textarea,dialog')) return; if (e.key === 'n' || e.key === 'ื') { e.preventDefault(); A.add({ dataset: {} }); } if (e.key === '/') { e.preventDefault(); if (ui.route !== 'list') { go('list'); setTimeout(() => $('#q')?.focus(), 60); } else $('#q').focus(); } });
+document.addEventListener('keydown', e => { if (locked || (DB.bad && !DB.memory) || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,select,textarea,dialog')) return; if (e.key === 'n' || e.key === 'ื') { e.preventDefault(); A.add({ dataset: {} }); } if (e.key === '/') { e.preventDefault(); if (ui.route !== 'list') { go('list'); setTimeout(() => $('#q')?.focus(), 60); } else $('#q').focus(); } });
 addEventListener('hashchange', route);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (ui.route === 'options') render(); });
 A.install = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; render(); };
 
 C.theme = v => setMeta({ theme: v }); C.year = v => setMeta({ year: v }); C.currency = v => { setMeta({ currency: v }); if (FX.trip() || FX.recent().length) FX.want(); }; C.monthStart = v => setMeta({ monthStart: +v }); C.weekStart = v => setMeta({ weekStart: +v });
+
+A.photos = managePhotos; A.photoUndo = undoPhotos; // js/photos.js
 
 // ---------- ข้อมูล ----------
 const expList = () => $('#exp-what')?.value === 'view' ? filtered() : sorted();
@@ -114,21 +116,24 @@ function memBar() {
   $('.main').prepend(b); document.body.classList.add('mem'); const fit = () => document.body.style.setProperty('--mb', b.offsetHeight + 'px'); fit(); addEventListener('resize', fit); document.fonts?.ready.then(fit);
 }
 
-// ---------- รหัสล็อก ----------
-const pinHash = async (pin, salt) => b64(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: unb64(salt), iterations: 200000, hash: 'SHA-256' }, await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']), 256)));
+// ---------- รหัสล็อก ---------- (การตรวจรหัสและทางกู้อยู่ใน js/unlock.js)
 A.pin = () => {
   if (S.meta.pin) return lock('off');
   if (!crypto.subtle) return toast('รหัสล็อกใช้ได้เมื่อเปิดแอพผ่าน https', { bad: true });
-  formSheet({ title: 'ตั้งรหัสล็อก', body: field('รหัส 4 ถึง 8 หลัก', `<span class="cx"><input name="p1" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder=" ">${clearBtn(1)}</span>`) + field('ใส่อีกครั้ง', `<span class="cx"><input name="p2" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder=" ">${clearBtn(1)}</span>`, 'ถ้าลืมรหัส ต้องล้างข้อมูลในเครื่องแล้วกู้จากไฟล์สำรอง'), onSave: async d => { const p = val(d, 'p1'); if (!/^\d{4,8}$/.test(p)) return bad(d, 'p1', 'ใช้ตัวเลข 4 ถึง 8 หลัก'); if (p !== val(d, 'p2')) return bad(d, 'p2', 'รหัสสองช่องไม่ตรงกัน'); const salt = b64(crypto.getRandomValues(new Uint8Array(16))); return setMeta({ pin: { salt, hash: await pinHash(p, salt) } }, 'เปิดรหัสล็อกแล้ว'); } });
+  formSheet({ title: 'ตั้งรหัสล็อก', body: field('รหัส 4 ถึง 8 หลัก', `<span class="cx"><input name="p1" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder=" ">${clearBtn(1)}</span>`) + field('ใส่อีกครั้ง', `<span class="cx"><input name="p2" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder=" ">${clearBtn(1)}</span>`, 'ถ้าลืมรหัส ต้องลบข้อมูลในเครื่องแล้วกู้จากไฟล์สำรองหรือซิงก์ใหม่ ถ้าอยากยืนยันด้วยบัญชี Google แทน ให้เปิดสวิตช์ในหน้าตั้งค่าไว้ก่อน (ต้องเปิดซิงก์ และใส่รหัสนี้ตอนเปิด) แต่ถ้าเบราว์เซอร์เข้า Google ค้างไว้ คนที่ถือเครื่องอาจเข้าแอพได้โดยไม่ต้องรู้รหัส'), onSave: async d => { const p = val(d, 'p1'); if (!/^\d{4,8}$/.test(p)) return bad(d, 'p1', 'ใช้ตัวเลข 4 ถึง 8 หลัก'); if (p !== val(d, 'p2')) return bad(d, 'p2', 'รหัสสองช่องไม่ตรงกัน'); return setMeta({ pin: await newPin(p) }, 'เปิดรหัสล็อกแล้ว'); } });
 };
+// สวิตช์ในหน้าตั้งค่า: เปิดต้องใส่รหัสก่อน ปิดได้ทันที
+A.pinGoogle = () => S.meta.pin?.google ? googleOff() : canRecover() && lock('google');
 let locked = false, tries = 0;
+// why: ไม่ใส่ = ล็อกแอพ  'off' = ถามรหัสเพื่อปิดการล็อก  'google' = ถามรหัสเพื่อเปิดการกู้ด้วยบัญชี Google
 function lock(why) {
-  if (locked) return; const off = why === 'off'; let ok = false; if (!off) { locked = true; document.body.classList.add('locked'); }
-  const d = sheet({ title: off ? 'ใส่รหัสเพื่อปิดการล็อก' : APP.name, cls: off ? 'small' : 'lock', body: `<form class="frm">${field('รหัสล็อก', `<span class="cx"><input id="pin-in" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder=" ">${clearBtn(1)}</span>`)}<p class="late" id="pin-m" role="alert"></p></form>`, foot: `${off ? '' : '<button class="btn gh" id="pin-f">ลืมรหัส</button>'}<button class="btn pri" id="pin-ok">${off ? 'ปิดการล็อก' : 'เปิดแอพ'}</button>`, onClose: () => { if (!off && !ok) { locked = false; lock(); } } });
+  if (locked) return; const link = why === 'google', off = why === 'off' || link; let ok = false; if (!off) { locked = true; document.body.classList.add('locked'); }
+  const d = sheet({ title: link ? 'ใส่รหัสล็อกเพื่อเปิดสวิตช์' : off ? 'ใส่รหัสเพื่อปิดการล็อก' : APP.name, cls: off ? 'small' : 'lock', body: `<form class="frm">${field('รหัสล็อก', `<span class="cx"><input id="pin-in" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder=" ">${clearBtn(1)}</span>`)}<p class="late" id="pin-m" role="alert"></p></form>`, foot: `${off ? '' : '<button class="btn gh" id="pin-f">ลืมรหัส</button>'}<button class="btn pri" id="pin-ok">${link ? 'เปิดสวิตช์' : off ? 'ปิดการล็อก' : 'เปิดแอพ'}</button>`, onClose: () => { if (!off && !ok) { locked = false; lock(); } } });
   d.addEventListener('cancel', e => { if (!off) e.preventDefault(); });
-  const t = async () => { const p = $('#pin-in', d).value, b = $('#pin-ok', d); if (b.disabled || !p) return; b.disabled = true; const good = await pinHash(p, S.meta.pin.salt) === S.meta.pin.hash; if (good) { tries = 0; ok = true; if (off) await setMeta({ pin: null }, 'ปิดรหัสล็อกแล้ว'); else { locked = false; document.body.classList.remove('locked'); } return d.close(); } $('#pin-m', d).textContent = 'รหัสไม่ถูกต้อง'; $('#pin-in', d).value = ''; setTimeout(() => { b.disabled = false; $('#pin-in', d)?.focus(); }, ++tries > 4 ? 5000 : 0); };
+  const free = () => { tries = 0; ok = true; locked = false; document.body.classList.remove('locked'); d.close(); };
+  const t = async () => { const p = $('#pin-in', d).value, b = $('#pin-ok', d); if (b.disabled || !p) return; b.disabled = true; const good = link ? await googleOn(p) : await pinOk(p); if (good) { tries = 0; ok = true; if (link) toast('เปิดการยืนยันด้วยบัญชี Google แล้ว'); else if (off) await setMeta({ pin: null }, 'ปิดรหัสล็อกแล้ว'); else { free(); return look(); } return d.close(); } $('#pin-m', d).textContent = 'รหัสไม่ถูกต้อง'; $('#pin-in', d).value = ''; setTimeout(() => { b.disabled = false; $('#pin-in', d)?.focus(); }, ++tries > 4 ? 5000 : 0); };
   $('#pin-ok', d).onclick = t; $('form', d).onsubmit = e => { e.preventDefault(); t(); }; $('#pin-in', d).focus();
-  $('#pin-f', d)?.addEventListener('click', async () => { if (await ask('ลืมรหัสล็อก', 'ทางเดียวคือลบข้อมูลทั้งหมดในเครื่องนี้ แล้วกู้คืนจากไฟล์สำรองถ้ามี', [{ label: 'ลบข้อมูลทั้งหมด', v: 1, cls: 'dan' }])) { S.meta.pin = null; await fresh(); ok = true; locked = false; document.body.classList.remove('locked'); d.close(); } });
+  $('#pin-f', d)?.addEventListener('click', () => forgotPin({ free, erase: async () => { S.meta.pin = null; await fresh(); free(); } })); // js/unlock.js
 }
 let away = 0, day = today(), updated = false; // updated = ติดตั้งรุ่นใหม่แล้ว แต่หน้านี้ยังเป็นรุ่นเก่า
 // เปิดรุ่นใหม่ให้เองเมื่อกลับมาหลังพักเกิน 1 นาที  รอรอบหน้าถ้ามีหน้าต่างเปิดอยู่ พิมพ์ช่องจดเร็วค้างไว้ หรือใช้โหมดชั่วคราวซึ่งข้อมูลจะหาย

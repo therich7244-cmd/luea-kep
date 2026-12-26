@@ -601,6 +601,101 @@ test('ปฏิทิน: ปุ่มขึ้นเมื่อมีราย
   same([b({}), b({ recurs: [plan('1', 'month', '2026-04-05', { off: true })] }), b({ recurs: [plan('1', 'month', '2026-04-05')] }), b({ wallets: [visa()] }), b({ wallets: [visa({ due: 0 })] })], [false, false, true, true, false]);
 });
 
+// ---------- ลืมรหัสล็อก ----------
+const MAIL = 'Somchai@Example.com';
+// จำลองคำตอบของ Google: mail = บัญชีที่ผู้ใช้เลือก หรือ Error  คืนผลของการยืนยัน พร้อมสถานะหลังจบ
+const recover = async (mail, rec = { on: true, email: MAIL }, open = true, google = true) => {
+  load({ wallets: [wallet('a')], txns: [tx('1', 'expense', 100, TODAY)], meta: { pin: { salt: 's', hash: 'h', google } } });
+  return plain(await run(`(async (mail, rec, open) => {
+    const keep = [GD.login, GD.email, GD.can], log = []; DB.memory = true; SY.rec = rec; GD.tok = 'old'; GD.exp = Date.now() + 9e5; GD.can = () => true;
+    GD.login = async (...a) => { log.push(['login', ...a]); if (mail === 'closed') throw Error('closed'); return { tok: 'new', exp: Date.now() + 1e6 }; }; GD.email = async t => { log.push(['email', t]); return mail; };
+    let err = null; try { await recoverPin(() => open); } catch (e) { err = e.message; }
+    const out = { err, pin: !!S.meta.pin, tok: GD.tok, log, n: S.txns.length }; [GD.login, GD.email, GD.can] = keep; clearTimeout(SY.t); DB.memory = false; SY.rec = null; GD.tok = null; undoOps = null; return out;
+  })`)(mail, rec && run(`(${JSON.stringify(rec)})`), open));
+};
+test('ลืมรหัส: เทียบอีเมลทุกตัวอักษรโดยไม่สนตัวพิมพ์ และค่าว่างไม่ตรงกับอะไร', () => {
+  for (const [a, b, v] of [['A@Gmail.com', 'a@gmail.COM', true], ['a@gmail.com', 'b@gmail.com', false], ['a.b@gmail.com', 'ab@gmail.com', false], ['a@gmail.com', 'a@gmail.com ', false], ['a@gmail.com', 'a@gmail.co', false], ['', '', false], [null, null, false], [undefined, 'a@b.c', false]]) same(app('sameEmail', a, b), v, `${a} ${b}`);
+});
+test('ลืมรหัส: ปิดบังอีเมล เผยส่วนหน้า @ ไม่เกิน 2 ตัว และไม่เผยชื่อสั้นทั้งชื่อ', () => {
+  for (const [a, v] of [['abcdef@gmail.com', 'ab•••@gmail.com'], ['abcd@x.co', 'ab•••@x.co'], ['abc@x.co', 'a•••@x.co'], ['ab@x.co', 'a•••@x.co'], ['a@x.co', '•••@x.co'], ['@x.co', '•••@x.co'], ['nothing', '•••'], ['', '•••'], [null, '•••']]) same(app('maskEmail', a), v, String(a));
+});
+test('ลืมรหัส: ทาง Google แสดงเฉพาะเครื่องที่ตั้งซิงก์ไว้ มีอีเมล และใช้ Google ได้', () => {
+  const on = (rec, can = true) => run('(r, c) => { const k = GD.can; GD.can = () => c; SY.rec = r; const v = canRecover(); GD.can = k; SY.rec = null; return v; }')(rec, can);
+  same([on({ on: true, email: MAIL }), on(null), on({ on: true }), on({ on: true, email: '' }), on({ on: true, email: MAIL }, false)], [true, false, false, false, false]);
+});
+test('ลืมรหัส: บัญชีเดียวกันปิดรหัส ข้อมูลอยู่ครบ และให้เลือกบัญชีใหม่เสมอ', async () => {
+  same(await recover('somchai@example.com'), { err: null, pin: false, tok: 'new', log: [['login', null, true], ['email', 'new']], n: 1 });
+});
+test('ลืมรหัส: บัญชีอื่น ยกเลิก ปิดหน้าต่างไปแล้ว หรือไม่ได้ตั้งซิงก์ ไม่ปลดล็อก และไม่แตะ token ของการซิงก์', async () => {
+  for (const [a, err] of [[['other@example.com'], 'other'], [[''], 'other'], [['closed'], 'closed'], [[MAIL, undefined, false], 'left'], [[MAIL, null], 'off'], [[MAIL, { on: true }], 'off']]) { const r = await recover(...a); same([r.err, r.pin, r.tok, r.n], [err, true, 'old', 1], err); }
+});
+test('กู้ด้วย Google: สวิตช์ปิดอยู่ recoverPin โยน error ก่อนถาม Google และไม่ปิดรหัส', async () => {
+  for (const g of [null, false, 'true', 1]) { const r = await recover(MAIL, undefined, true, g); same([r.err, r.pin, r.tok, r.log], ['off', true, 'old', []], String(g)); }
+});
+// f ทำงานในเครื่องที่ตั้งซิงก์ (rec) และตั้งรหัส 2468 ด้วย newPin แล้ว
+const withPin = async (code, rec = { on: true, email: MAIL }) => { load({ wallets: [wallet('a')] }); return plain(await run(`(async rec => { const can = GD.can, t = toast; toast = () => {}; globalThis.render = () => {}; GD.can = () => true; DB.memory = true; SY.rec = rec; try { await setMeta({ pin: await newPin('2468') }); return await (async () => { ${code} })(); } finally { GD.can = can; toast = t; clearTimeout(SY.t); DB.memory = false; SY.rec = null; } })`)(rec && run(`(${JSON.stringify(rec)})`))); };
+test('กู้ด้วย Google: ตั้งรหัสใหม่แล้วสวิตช์ปิด และแสดงทาง Google เฉพาะเมื่อเปิดสวิตช์และตั้งซิงก์แล้ว', async () => {
+  same(await withPin('return [Object.keys(S.meta.pin).sort(), googleWay()];'), [['hash', 'salt'], false]); const on = 'S.meta.pin.google = true; return googleWay();';
+  same([await withPin(on), await withPin(on, null), await withPin(on, { on: true }), await withPin(on, { on: true, email: '' })], [true, false, false, false]);
+});
+test('กู้ด้วย Google: เปิดสวิตช์ต้องใส่รหัสถูกและตั้งซิงก์แล้ว ปิดได้โดยไม่ใช้รหัส', async () => {
+  same(await withPin("const old = { ...S.meta.pin }, a = await googleOn('1111'), b = 'google' in S.meta.pin, c = await googleOn(''), d = await googleOn('2468'), e = S.meta.pin.google, f = S.meta.pin.salt === old.salt && S.meta.pin.hash === old.hash && await pinOk('2468'); await googleOff(); return [a, b, c, d, e, f, 'google' in S.meta.pin, await pinOk('2468')];"), [false, false, false, true, true, true, false, true]);
+  same(await withPin("return [await googleOn('2468'), 'google' in S.meta.pin];", null), [false, false]);
+});
+test('กู้ด้วย Google: ปิดรหัส กู้รหัส หรือตั้งรหัสใหม่ สวิตช์หายไปด้วย', async () => {
+  same(await withPin("await googleOn('2468'); await setMeta({ pin: null }); const a = googleWay(); await setMeta({ pin: await newPin('1357') }); return [a, googleWay(), 'google' in S.meta.pin];"), [false, false, false]);
+  same(await withPin("await googleOn('2468'); const k = [GD.login, GD.email]; GD.login = async () => ({ tok: 'n', exp: 0 }); GD.email = async () => SY.rec.email; await recoverPin(); [GD.login, GD.email] = k; GD.tok = null; return S.meta.pin;"), null);
+});
+test('กู้ด้วย Google: ค่าสวิตช์ไม่อยู่ในไฟล์สำรองและไม่ซิงก์', async () => {
+  const [b, s] = await withPin("await googleOn('2468'); return [await makeBackup(''), JSON.stringify(snapshot())];"); for (const x of [b, s]) assert.ok(typeof x === 'string' && x.length > 50 && !/"(pin|google|salt|hash)"/.test(x));
+});
+test('กู้ด้วย Google: การ์ดในหน้าตั้งค่ากดได้เฉพาะเครื่องที่ตั้งซิงก์ และมีคำเตือน', async () => {
+  const a = await withPin('return pinSwitch();'), b = await withPin('return pinSwitch();', null), c = await withPin("await googleOn('2468'); return pinSwitch();"); const f = h => [/ checked/.test(h), / disabled/.test(h), h.includes('ต้องเปิดซิงก์ด้วยบัญชี Google ก่อน'), h.includes('เข้า Google ค้างไว้')];
+  same([f(a), f(b), f(c)], [[false, false, false, true], [false, true, true, true], [true, false, false, true]]);
+});
+test('คู่มือ: หัวข้อรหัสล็อกบอกวิธีกู้ด้วยบัญชี Google', () => { const h = get('HELP()').find(x => x[0] === 'install')[3]; for (const w of ['รหัสล็อก', 'ยืนยันด้วยบัญชี Google', 'หน้าตั้งค่า', 'ค้างไว้']) assert.ok(h.includes(w), w); });
+test('ลืมรหัส: GD.login แบบยืนยันเปิดหน้าเลือกบัญชีและไม่เก็บ token ส่วนการซิงก์ขอแบบเดิม', async () => {
+  const r = plain(await run(`(async () => {
+    const asked = []; self.google = { accounts: { oauth2: { hasGrantedAllScopes: () => true, initTokenClient: c => ({ requestAccessToken() { asked.push([c.prompt, c.login_hint || null]); c.callback({ access_token: 't' + asked.length, expires_in: 3600 }); } }) } } };
+    GD.tok = null; const t = await GD.login('a@b.c', true), kept = GD.tok; await GD.login('a@b.c'); const b = GD.tok; await GD.login(); delete self.google; GD.tok = null; return { asked, tok: t.tok, kept, b };
+  })()`)); same(r, { asked: [['select_account', null], ['', 'a@b.c'], ['select_account', null]], tok: 't1', kept: null, b: 't2' });
+});
+test('ลืมรหัส: พลาดได้ 3 ครั้งติดกัน ครั้งที่ 4 เป็นต้นไปรอ 30 วินาที สำเร็จแล้วเริ่มนับใหม่', () => {
+  run('Miss.clear()'); const miss = t => run(`Miss.add(${t}); Miss.left(${t})`); same([miss(0), miss(1), miss(2)], [0, 0, 0]); same(miss(1000), 30);
+  same([1001, 30999, 31000].map(t => run(`Miss.left(${t})`)), [30, 1, 0]); same(miss(40000), 30); run('Miss.clear()'); same([run('Miss.left(40001)'), miss(40001)], [0, 0]); run('Miss.clear()');
+});
+test('ระหว่างล็อก: ไม่ซิงก์อัตโนมัติแม้ยังมีสิทธิ์ของ Google อยู่', async () => {
+  const r = async on => plain(await run(`(async on => { const once = SY.once; let n = 0; SY.once = async () => { n++; return 0; }; SY.rec = { on: true, email: 'a@b.c' }; GD.tok = 't'; GD.exp = Date.now() + 9e5; globalThis.locked = on; await SY.run(); looked = 0; look(); await new Promise(r => setTimeout(r, 5)); SY.once = once; SY.rec = null; GD.tok = null; delete globalThis.locked; return n; })`)(on));
+  same([await r(true), await r(false)], [0, 2]);
+});
+
+// ---------- จัดการรูปใบเสร็จ ----------
+const pic = (id, n = 40) => ({ id, data: 'data:image/jpeg;base64,' + 'A'.repeat(n) });
+const ops2 = ids => app('picDelOps', ids);
+const album = () => load({ wallets: [wallet('a')], cats: get('defaultCats()'), files: [pic('p1', 400), pic('p2', 4000), pic('p3'), pic('p4', 800), pic('p5')], txns: [
+  tx('1', 'expense', 100, '2025-03-14', { fileId: 'p1' }), tx('2', 'expense', 200, '2025-03-15', { fileId: 'p2' }), tx('3', 'expense', 300, '2024-01-01', { fileId: 'p4' }), tx('4', 'expense', 400, '2026-03-01', { fileId: 'p4' }), tx('5', 'expense', 500, '2020-01-01'), tx('6', 'expense', 600, '2020-01-01', { fileId: 'ยังไม่ได้โหลด' })] });
+test('รูปใบเสร็จ: ขนาดคิดจากข้อความหลังจุลภาค และแสดงหน่วยถูก', () => {
+  for (const [n, v] of [[0, 0], [4, 3], [400, 300], [1398104, 1048578]]) same(app('picBytes', pic('x', n).data), v); same(app('picBytes', ''), 0);
+  for (const [b, v] of [[0, '0 KB'], [1, '1 KB'], [204800, '200 KB'], [1048576, '1.0 MB'], [2621440, '2.5 MB'], [1610612736, '1.5 GB']]) same(app('sizeText', b), v);
+});
+test('รูปใบเสร็จ: หารูปที่ไม่ได้ผูกกับรายการ และรูปเก่ากว่า 12 เดือนตามวันที่รายการ', () => {
+  album(); same(get('picFree()'), ['p3', 'p5']); same(get('picOld()'), ['p1'], 'ครบ 12 เดือนพอดียังไม่นับ และรูปที่มีรายการใหม่ใช้อยู่ไม่นับ');
+  same(get("picSort('size').map(p => p.id)"), ['p2', 'p4', 'p1', 'p3', 'p5']); same(get("picSort('date').map(p => p.id)"), ['p1', 'p2', 'p4', 'p3', 'p5'], 'เก่าก่อน รูปที่ไม่มีรายการอยู่ท้าย');
+});
+test('รูปใบเสร็จ: ลบแล้วล้าง fileId ทุกรายการที่ใช้รูปนั้น ไม่แตะรายการอื่น และเลิกทำได้', () => {
+  album(); const before = byId(get('S.txns')), l = ops2(['p4', 'p3', 'ไม่มี']); same(l.filter(o => o.s === 'files').map(o => [o.id, o.v]), [['p4', null], ['p3', null]]);
+  same(l.filter(o => o.s === 'txns').map(o => o.v), ['3', '4'].map(i => ({ ...before[i], fileId: null }))); same(l.length, 4); same(ops2([]), []);
+  const inv = run('l => apply(l)')(run(`(${JSON.stringify(l)})`)); same(get('S.files.map(f => f.id)'), ['p1', 'p2', 'p5']); same(get('S.txns.length'), 6); run('l => { apply(l); }')(inv); same(byId(get('S.txns')), before); same(get('S.files.length'), 5);
+});
+test('รูปใบเสร็จ: เลิกทำตอนเปิดซิงก์ ได้รูปเดิมด้วย id ใหม่ การลบจากอีกเครื่องจึงไม่ลบซ้ำ', () => {
+  album(); const old = get('get("files", "p4").data'), inv = run('l => apply(l)')(run(`(${JSON.stringify(ops2(['p4']))})`)); run('l => { apply(picBack(l)); }')(inv); const [a, b] = get('["3", "4"].map(i => get("txns", i).fileId)');
+  assert.ok(a === b && a !== 'p4'); same(get(`get("files", "${a}").data`), old); same(get('S.txns.filter(t => t.fileId === "p4").length'), 0); same(get('get("txns", "1").fileId'), 'p1');
+  merge({}, { 'files|p4': 99 }); same(get(`!!get("files", "${a}")`), true); run('DEL.clear()');
+});
+test('รูปใบเสร็จ: ลบผ่าน commit ได้ป้ายการลบให้เครื่องอื่นและ Drive ลบตาม', async () => {
+  album(); try { same(await run("(async () => { DB.memory = true; await commit(picDelOps(['p4'])); return JSON.stringify([DEL.has('files|p4'), DEL.has('txns|3'), get('txns', '3').fileId, get('txns', '3').mt > 0, get('txns', '1').mt === undefined]); })()"), '[true,false,null,true,true]'); } finally { run('DB.memory = false; undoOps = null; DEL.clear()'); }
+});
+
 // ---------- มีอะไรใหม่ ----------
 test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
   for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }
@@ -649,6 +744,7 @@ test('sw.js: ทุกไฟล์ใน FILES มีอยู่จริง �
   for (const f of [...SCRIPTS, 'js/icons-more.js']) assert.ok(FILES.includes(f), 'ไม่มีใน FILES: ' + f);
   assert.ok(!FILES.some(f => /^(\.\/)?(tests|\.github)\//.test(f)));
 });
+test('ราก repo ไม่มีไฟล์ติดตั้งของ Python (.whl)', () => same(fs.readdirSync(ROOT).filter(f => /\.whl$/i.test(f)), []));
 
 // ---------- รัน ----------
 // ข้ามข้อที่โค้ดเดิมยังผิดด้วย skip('ชื่อข้อ', 'เหตุผล')
