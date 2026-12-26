@@ -601,6 +601,49 @@ test('ปฏิทิน: ปุ่มขึ้นเมื่อมีราย
   same([b({}), b({ recurs: [plan('1', 'month', '2026-04-05', { off: true })] }), b({ recurs: [plan('1', 'month', '2026-04-05')] }), b({ wallets: [visa()] }), b({ wallets: [visa({ due: 0 })] })], [false, false, true, true, false]);
 });
 
+// ---------- ลืมรหัสล็อก ----------
+const MAIL = 'Somchai@Example.com';
+// จำลองคำตอบของ Google: mail = บัญชีที่ผู้ใช้เลือก หรือ Error  คืนผลของการยืนยัน พร้อมสถานะหลังจบ
+const recover = async (mail, rec = { on: true, email: MAIL }, open = true) => {
+  load({ wallets: [wallet('a')], txns: [tx('1', 'expense', 100, TODAY)], meta: { pin: { salt: 's', hash: 'h' } } });
+  return plain(await run(`(async (mail, rec, open) => {
+    const keep = [GD.login, GD.email, GD.can], log = []; DB.memory = true; SY.rec = rec; GD.tok = 'old'; GD.exp = Date.now() + 9e5; GD.can = () => true;
+    GD.login = async (...a) => { log.push(['login', ...a]); if (mail === 'closed') throw Error('closed'); return { tok: 'new', exp: Date.now() + 1e6 }; }; GD.email = async t => { log.push(['email', t]); return mail; };
+    let err = null; try { await recoverPin(() => open); } catch (e) { err = e.message; }
+    const out = { err, pin: !!S.meta.pin, tok: GD.tok, log, n: S.txns.length }; [GD.login, GD.email, GD.can] = keep; clearTimeout(SY.t); DB.memory = false; SY.rec = null; GD.tok = null; undoOps = null; return out;
+  })`)(mail, rec && run(`(${JSON.stringify(rec)})`), open));
+};
+test('ลืมรหัส: เทียบอีเมลทุกตัวอักษรโดยไม่สนตัวพิมพ์ และค่าว่างไม่ตรงกับอะไร', () => {
+  for (const [a, b, v] of [['A@Gmail.com', 'a@gmail.COM', true], ['a@gmail.com', 'b@gmail.com', false], ['a.b@gmail.com', 'ab@gmail.com', false], ['a@gmail.com', 'a@gmail.com ', false], ['a@gmail.com', 'a@gmail.co', false], ['', '', false], [null, null, false], [undefined, 'a@b.c', false]]) same(app('sameEmail', a, b), v, `${a} ${b}`);
+});
+test('ลืมรหัส: ปิดบังอีเมล เผยส่วนหน้า @ ไม่เกิน 2 ตัว และไม่เผยชื่อสั้นทั้งชื่อ', () => {
+  for (const [a, v] of [['abcdef@gmail.com', 'ab•••@gmail.com'], ['abcd@x.co', 'ab•••@x.co'], ['abc@x.co', 'a•••@x.co'], ['ab@x.co', 'a•••@x.co'], ['a@x.co', '•••@x.co'], ['@x.co', '•••@x.co'], ['nothing', '•••'], ['', '•••'], [null, '•••']]) same(app('maskEmail', a), v, String(a));
+});
+test('ลืมรหัส: ทาง Google แสดงเฉพาะเครื่องที่ตั้งซิงก์ไว้ มีอีเมล และใช้ Google ได้', () => {
+  const on = (rec, can = true) => run('(r, c) => { const k = GD.can; GD.can = () => c; SY.rec = r; const v = canRecover(); GD.can = k; SY.rec = null; return v; }')(rec, can);
+  same([on({ on: true, email: MAIL }), on(null), on({ on: true }), on({ on: true, email: '' }), on({ on: true, email: MAIL }, false)], [true, false, false, false, false]);
+});
+test('ลืมรหัส: บัญชีเดียวกันปิดรหัส ข้อมูลอยู่ครบ และให้เลือกบัญชีใหม่เสมอ', async () => {
+  same(await recover('somchai@example.com'), { err: null, pin: false, tok: 'new', log: [['login', null, true], ['email', 'new']], n: 1 });
+});
+test('ลืมรหัส: บัญชีอื่น ยกเลิก ปิดหน้าต่างไปแล้ว หรือไม่ได้ตั้งซิงก์ ไม่ปลดล็อก และไม่แตะ token ของการซิงก์', async () => {
+  for (const [a, err] of [[['other@example.com'], 'other'], [[''], 'other'], [['closed'], 'closed'], [[MAIL, undefined, false], 'left'], [[MAIL, null], 'other'], [[MAIL, { on: true }], 'other']]) { const r = await recover(...a); same([r.err, r.pin, r.tok, r.n], [err, true, 'old', 1], err); }
+});
+test('ลืมรหัส: GD.login แบบยืนยันเปิดหน้าเลือกบัญชีและไม่เก็บ token ส่วนการซิงก์ขอแบบเดิม', async () => {
+  const r = plain(await run(`(async () => {
+    const asked = []; self.google = { accounts: { oauth2: { hasGrantedAllScopes: () => true, initTokenClient: c => ({ requestAccessToken() { asked.push([c.prompt, c.login_hint || null]); c.callback({ access_token: 't' + asked.length, expires_in: 3600 }); } }) } } };
+    GD.tok = null; const t = await GD.login('a@b.c', true), kept = GD.tok; await GD.login('a@b.c'); const b = GD.tok; await GD.login(); delete self.google; GD.tok = null; return { asked, tok: t.tok, kept, b };
+  })()`)); same(r, { asked: [['select_account', null], ['', 'a@b.c'], ['select_account', null]], tok: 't1', kept: null, b: 't2' });
+});
+test('ลืมรหัส: พลาดได้ 3 ครั้งติดกัน ครั้งที่ 4 เป็นต้นไปรอ 30 วินาที สำเร็จแล้วเริ่มนับใหม่', () => {
+  run('Miss.clear()'); const miss = t => run(`Miss.add(${t}); Miss.left(${t})`); same([miss(0), miss(1), miss(2)], [0, 0, 0]); same(miss(1000), 30);
+  same([1001, 30999, 31000].map(t => run(`Miss.left(${t})`)), [30, 1, 0]); same(miss(40000), 30); run('Miss.clear()'); same([run('Miss.left(40001)'), miss(40001)], [0, 0]); run('Miss.clear()');
+});
+test('ระหว่างล็อก: ไม่ซิงก์อัตโนมัติแม้ยังมีสิทธิ์ของ Google อยู่', async () => {
+  const r = async on => plain(await run(`(async on => { const once = SY.once; let n = 0; SY.once = async () => { n++; return 0; }; SY.rec = { on: true, email: 'a@b.c' }; GD.tok = 't'; GD.exp = Date.now() + 9e5; globalThis.locked = on; await SY.run(); looked = 0; look(); await new Promise(r => setTimeout(r, 5)); SY.once = once; SY.rec = null; GD.tok = null; delete globalThis.locked; return n; })`)(on));
+  same([await r(true), await r(false)], [0, 2]);
+});
+
 // ---------- มีอะไรใหม่ ----------
 test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
   for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }

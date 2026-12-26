@@ -84,10 +84,11 @@ const GD = {
   live: () => !!GD.tok && Date.now() < GD.exp,
   load: () => GD.lib ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok; s.onerror = () => { GD.lib = null; s.remove(); no(Error('net')); }; document.head.append(s); }),
   // ต้องเรียกจากการแตะของผู้ใช้ เพราะ Google เปิดหน้าต่างให้เลือกบัญชี
-  login: email => new Promise((ok, no) => {
+  // check = แค่พิสูจน์ว่าเป็นเจ้าของบัญชี (js/unlock.js): เลือกบัญชีใหม่เสมอ และคืน { tok, exp } โดยไม่เก็บไว้ใช้ซิงก์
+  login: (email, check = false) => new Promise((ok, no) => {
     const c = google.accounts.oauth2.initTokenClient({
-      client_id: GOOGLE_CLIENT_ID, scope: GD.scope, prompt: email ? '' : 'select_account', ...(email ? { login_hint: email } : {}),
-      callback: r => { if (r.error || !r.access_token) return no(Error('denied')); if (!google.accounts.oauth2.hasGrantedAllScopes(r, GD.scope)) return no(Error('scope')); GD.tok = r.access_token; GD.exp = Date.now() + (r.expires_in - 60) * 1000; ok(); },
+      client_id: GOOGLE_CLIENT_ID, scope: GD.scope, prompt: email && !check ? '' : 'select_account', ...(email && !check ? { login_hint: email } : {}),
+      callback: r => { if (r.error || !r.access_token) return no(Error('denied')); if (!google.accounts.oauth2.hasGrantedAllScopes(r, GD.scope)) return no(Error('scope')); const exp = Date.now() + (r.expires_in - 60) * 1000; if (check) return ok({ tok: r.access_token, exp }); GD.tok = r.access_token; GD.exp = exp; ok(); },
       error_callback: e => no(Error(e.type === 'popup_failed_to_open' ? 'popup' : 'closed')),
     });
     c.requestAccessToken();
@@ -98,7 +99,8 @@ const GD = {
     if (!r.ok) { const t = await r.text(); throw Error(r.status === 404 ? 'gone' : /storageQuota/.test(t) ? 'full' : r.status === 403 && /insufficient|PERMISSION|notConfigured|disabled/i.test(t) ? 'setup' : 'busy'); }
     return r;
   },
-  email: async () => (await (await GD.req('drive/v3/about?fields=user(emailAddress)')).json()).user?.emailAddress || '',
+  // tok = ถามด้วย token นี้แทนของที่ใช้ซิงก์อยู่
+  email: async tok => (await (await GD.req('drive/v3/about?fields=user(emailAddress)', tok ? { headers: { Authorization: 'Bearer ' + tok } } : {})).json()).user?.emailAddress || '',
   async list() {
     const a = []; let t = '';
     do { const j = await (await GD.req(`drive/v3/files?spaces=appDataFolder&pageSize=1000&orderBy=createdTime&fields=nextPageToken,files(id,name,md5Checksum,modifiedTime)${t && '&pageToken=' + encodeURIComponent(t)}`)).json(); a.push(...j.files); t = j.nextPageToken || ''; } while (t);
@@ -116,6 +118,8 @@ const GD = {
 
 // ---------- สถานะ ----------
 // SY.rec เก็บใน store meta: { id: 'sync', on, dev, email, seen: { ไฟล์: md5 ที่รวมแล้ว }, hash, last, fid: ไฟล์ของเครื่องนี้, md5: ของไฟล์นั้นหลังส่งล่าสุด, peers: { ไฟล์: เครื่องอื่นที่พบ } }
+// หน้าล็อกเปิดอยู่ (locked ใน js/app.js) ห้ามซิงก์อัตโนมัติ
+const atLock = () => typeof locked !== 'undefined' && locked;
 const SY = {
   rec: null, busy: false, err: '', again: false, t: 0, pending: false, hint: new Map(),
   on: () => !!SY.rec?.on,
@@ -127,7 +131,7 @@ const SY = {
   touch() { if (!SY.on()) return; SY.pending = true; SY.paint(); clearTimeout(SY.t); if (GD.live()) SY.t = setTimeout(() => SY.run(), 1000); },
   // full = อ่านไฟล์ของทุกเครื่องใหม่หมด ใช้ตอนผู้ใช้กดเอง
   async run(full = false) {
-    if (!SY.on() || !GD.live()) return false;
+    if (!SY.on() || !GD.live() || atLock()) return false;
     if (SY.busy) { SY.again = true; return false; }
     SY.busy = true; SY.err = ''; SY.paint(); let got = 0, good = false;
     const job = async () => { got = await SY.once(full); good = true; };
@@ -243,15 +247,16 @@ Object.assign(A, {
 addEventListener('online', () => { SY.err = ''; SY.paint(); SY.touch(); }); addEventListener('offline', () => SY.paint());
 // กลับมาที่แอพ (สลับแท็บ สลับหน้าต่าง หรือเปิดจอ) ดึงของเครื่องอื่นทันที  ออกจากแอพทั้งที่ยังมีรายการรอส่ง ให้ส่งเลย
 let looked = 0;
-const look = () => { if (document.hidden || !SY.on()) return; SY.paint(); if (GD.live() && Date.now() - looked > 5000) { looked = Date.now(); SY.run(); } };
-addEventListener('focus', look);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); else if (SY.pending && GD.live()) { clearTimeout(SY.t); SY.run(); } });
+const look = () => { if (document.hidden || !SY.on() || atLock()) return; SY.paint(); if (GD.live() && Date.now() - looked > 5000) { looked = Date.now(); SY.run(); } };
+const lookSoon = () => setTimeout(look); // ให้หน้าล็อกขึ้นก่อน ถ้าต้องล็อก
+addEventListener('focus', lookSoon);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) lookSoon(); else if (SY.pending && GD.live()) { clearTimeout(SY.t); SY.run(); } });
 // เปิดหน้าค้างไว้: ดูเครื่องอื่นทุก 10 วินาที ถ้าไม่มีอะไรเกิดขึ้นนาน 10 นาทีให้ห่างเป็น 30 วินาที เพื่อประหยัดแบตและเน็ต
 // ซิงก์เต็มทุก 1 นาทีเพื่อหาเครื่องใหม่  ถ้า Google ไม่ตอบรับ ให้เว้นนานขึ้นเรื่อยๆ จนถึง 5 นาที
 const LIVE = { step: 1e4, slow: 3e4, calm: 6e5, full: 6e4, max: 3e5 }; let active = Date.now(), ran = Date.now(), fails = 0;
 for (const e of ['pointerdown', 'keydown', 'focus']) addEventListener(e, () => { active = Date.now(); }, { passive: true, capture: true });
 async function pulse() {
-  if (!document.hidden && SY.on()) {
+  if (!document.hidden && SY.on() && !atLock()) {
     SY.paint();
     if (GD.live() && navigator.onLine && !SY.busy) try {
       const full = Date.now() - ran >= LIVE.full, hit = full || await SY.peek();
