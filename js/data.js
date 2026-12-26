@@ -334,14 +334,15 @@ const dailySpend = () => {
   return 100 * Math.round(sum(ms, z => sum(txIn(z), t => t.type === 'expense' && !t.recurId && !t.debtId ? t.amt : 0)) / sum(ms, z => diffDays(z.from, z.to) + 1) / 100);
 };
 // ยอดคาดการณ์สิ้นวันตั้งแต่พรุ่งนี้ไปอีก days วัน อ่านข้อมูลอย่างเดียว
-// items: { k: recur|card|debt|tx, id, name, type, amt, v = ผลต่อยอด, bal = ยอดหลังรายการ, tag, n = จำนวนครั้งที่ค้าง, on = วันกำหนดเดิม }
+// items: { k: recur|card|debt|tx, id, name, type, amt, v = ผลต่อยอด, bal = ยอดหลังรายการ, tag, n = จำนวนครั้งที่ค้าง, on = วันกำหนดเดิม, plan = ส่วนของบิลที่มาจากรายการล่วงหน้าบนบัตร }
 // late = หนี้ที่ถึงหรือเลยกำหนดแล้ว ไม่นับในยอด  spend = ใช้จ่ายทั่วไปที่หักต่อวัน
 function forecast(days = 30, { daily = true } = {}) {
   const T = today(), D1 = addDays(T, 1), end = addDays(T, days), own = new Set(spendWallets().map(w => w.id)), at = new Map(), bal0 = balances(T), put = (d, x) => at.has(d) ? at.get(d).push(x) : at.set(d, [x]);
   const eff = t => sum([t.wid, ...(t.type === 'transfer' ? [t.wid2] : [])].filter(w => own.has(w)), w => effect(t, w));
   const flow = (t, x) => { const v = eff(t), out = t.type !== 'transfer' && !own.has(t.wid); return { type: t.type, amt: t.amt, wid: t.wid, wid2: t.wid2 || null, cid: t.cid || null, name: t.note || '', v, tag: out ? walOf(t.wid).kind === 'credit' ? 'บนบัตร' : 'ไม่นับรวม' : '', ...x }; };
   const soon = S.txns.filter(t => t.date > T && t.date <= end); // จดวันที่ล่วงหน้าไว้แล้ว
-  for (const t of soon) put(t.date, flow(t, { k: 'tx', id: t.id }));
+  const onCard = [], swipe = (t, d, n = 1) => { if (walOf(t.wid).kind === 'credit') onCard.push([t.wid, d, -effect(t, t.wid) * n]); }; // รายการล่วงหน้าบนบัตร [บัตร, วันที่, ยอดที่เพิ่มในบิล] เงินคืนเข้าบัตรเป็นลบ
+  for (const t of soon) { put(t.date, flow(t, { k: 'tx', id: t.id })); swipe(t, t.date); }
   const toCard = []; // การโอนเข้าบัตรจากรายการประจำ [บัตร, วันกำหนด]
   for (const r of S.recurs) {
     if (r.off) continue; let miss = 0, first = null;
@@ -349,18 +350,24 @@ function forecast(days = 30, { daily = true } = {}) {
       const d = occ(r, n), id = `txns|r-${r.id}-${d}`; if (d > end || (r.end && d > r.end)) break;
       if (r.auto && (d <= T || get('txns', id.slice(5)) || DEL.has(id))) continue; // ลงรายการไปแล้ว หรือผู้ใช้ลบครั้งนั้นเอง (เหมือน runRecurs)
       if (r.type === 'transfer') toCard.push([r.wid2, d]);
-      if (d <= T) { miss++; first ||= d; } else put(d, flow(r, { k: 'recur', id: r.id }));
+      if (d <= T) { miss++; first ||= d; } else { put(d, flow(r, { k: 'recur', id: r.id })); swipe(r, d); }
     }
-    if (miss) { const x = flow(r, { k: 'recur', id: r.id, n: miss, on: first }); put(D1, { ...x, amt: x.amt * miss, v: x.v * miss, tag: x.tag ? 'ค้าง · ' + x.tag : 'ค้าง' }); }
+    if (miss) { const x = flow(r, { k: 'recur', id: r.id, n: miss, on: first }); put(D1, { ...x, amt: x.amt * miss, v: x.v * miss, tag: x.tag ? 'ค้าง · ' + x.tag : 'ค้าง' }); swipe(r, D1, miss); }
   }
   for (const w of cards()) {
     const c = cardCycle(w); if (!c) continue;
-    const bill = (amt, d, tag) => { if (amt > 0 && d <= end) put(d <= T ? D1 : d, { k: 'card', id: w.id, name: `จ่ายบิล ${w.name}`, type: 'transfer', amt, v: -amt, tag, on: d }); };
+    const bill = (amt, d, tag, plan = 0) => { if (amt > 0 && d <= end) put(d <= T ? D1 : d, { k: 'card', id: w.id, name: `จ่ายบิล ${w.name}`, type: 'transfer', amt, v: -amt, tag, on: d, plan: clamp(plan, 0, amt) }); };
     // โอนเข้าบัตรที่จดล่วงหน้าไว้แล้ว ตัดยอดบิลที่ครบกำหนดก่อน เหลือแล้วจึงตัดบิลถัดไป
-    const cut2 = domIn(addMonths(c.lastCut.slice(0, 8) + '01', 1), w.cut), due2 = cardCycle(w, cut2).due, paid = d => sum(soon, t => t.type === 'transfer' && t.wid2 === w.id && t.date <= d ? t.amt : 0), used = Math.min(c.left, paid(c.due));
+    const paid = d => sum(soon, t => t.type === 'transfer' && t.wid2 === w.id && t.date <= d ? t.amt : 0); let used = Math.min(c.left, paid(c.due));
     const auto = (a, b) => toCard.some(([id, d]) => id === w.id && d > a && d <= b); // มีรายการประจำจ่ายบิลรอบนั้นอยู่แล้ว ครั้งที่ค้างนับเป็นการจ่ายพรุ่งนี้
     if (!auto('', c.due > T ? c.due : T)) bill(c.left - used, c.due, c.due < T ? 'เลยกำหนด' : c.due === T ? 'ครบกำหนดวันนี้' : '');
-    if (!auto(cut2, due2)) bill(c.current - (paid(due2) - used), due2, 'ประมาณ');
+    // บิลรอบถัดๆ ไปจนครบกำหนดเกินช่วง = ยอดที่ยังไม่ตัด + รายการล่วงหน้าบนบัตรจนถึงวันตัดรอบ  ยอดติดลบ (เงินคืนหรือจ่ายเกิน) ยกไปลดบิลถัดไป
+    let more = -(bal0.get(w.id) || 0) - c.left;
+    for (let i = 1, from = T; ; i++) {
+      const cut = domIn(addMonths(c.lastCut.slice(0, 8) + '01', i), w.cut), due = cardCycle(w, cut).due; if (due > end) break;
+      const plan = sum(onCard, ([id, d, v]) => id === w.id && d > from && d <= cut ? v : 0), amt = more + plan, cover = clamp(paid(due) - used, 0, Math.max(0, amt));
+      if (!auto(cut, due)) bill(amt - cover, due, 'ประมาณ', plan); used += cover; more = Math.min(0, amt); from = cut;
+    }
   }
   const owe = S.debts.filter(d => d.due && d.due <= end).map(d => ({ d, i: debtInfo(d) })).filter(x => !x.i.done && x.i.left > 0);
   for (const { d, i } of owe) if (d.due > T) { const lend = d.dir === 'lend'; put(d.due, { k: 'debt', id: d.id, name: lend ? `${d.person} คืนเงิน` : `คืนเงิน ${d.person}`, type: lend ? 'income' : 'expense', amt: i.left, v: lend ? i.left : -i.left, tag: lend ? 'ถ้าได้คืนตามกำหนด' : '' }); }
