@@ -19,4 +19,4 @@ A.recapOff = el => { store.set('recapOff', el.dataset.v); render(); };
 A.recapGo = el => { store.set('recapOff', el.dataset.v); Object.assign(ui.rep, { kind: 'month', off: -1, type: 'expense', cat: null }); ui.trend = null; ui.wallet = 'all'; go('reports'); };
 
 // ครั้งละไม่เกิน 1 แถบ ตามลำดับความสำคัญ
-const topBar = () => recapBar() || yearBar();
+const topBar = () => nudgeBar() || recapBar() || yearBar();

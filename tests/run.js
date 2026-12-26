@@ -525,6 +525,42 @@ test('สรุปต้นเดือน: ข้อความตามเง
   same([t([e('1', 500, '2026-02-01'), e('2', 200, '2026-01-01')])[1], t([e('1', 200, '2026-02-01'), e('2', 500, '2026-01-01')])[1], t([e('1', 200, '2026-02-01'), tx('2', 'income', 500, '2026-01-01')])[1]].map(s => s.split(' · ')[0]), ['เกินมากกว่ารอบก่อน ฿3', 'เกินน้อยกว่ารอบก่อน ฿3', 'รอบก่อนเหลือเก็บ ฿5']);
 });
 
+// ---------- เตือนเมื่อไม่ได้จด ----------
+// เวลาที่จด = เที่ยงคืนครึ่งหรือห้าทุ่มครึ่งตามเวลาเครื่อง ต้องได้วันเดียวกัน
+const at = (d, h = 12) => new Date(`${d}T${String(h).padStart(2, '0')}:30:00+07:00`).getTime(), old = n => fill(n, { created: at('2026-01-05') });
+const gap = (d, x = {}) => real([tx('g', 'expense', 100, d, { created: at(d) }), ...old(9)], {}, x);
+const clean = f => { try { return f(); } finally { run("for (const k of ['nudgeDays', 'nudgeOff', 'noSpend', 'recapOff']) store.set(k, null); ui.viaAdd = null"); } };
+test('lastEntry: ใช้วันที่จด ไม่ใช่วันที่ของรายการ และไม่นับรายการประจำ นำเข้า กับตัวอย่าง', () => {
+  const l = [tx('1', 'expense', 1, '2026-03-01', { created: at('2026-03-14', 23) }), tx('r-r-2026-03-15', 'expense', 1, TODAY, { created: at(TODAY), recurId: 'r' }), tx('2', 'expense', 1, TODAY, { created: at(TODAY), recurId: 'm' }), tx('3', 'expense', 1, TODAY, { created: at(TODAY), impId: 'i' })], R = { recurs: [recur({ auto: true }), recur({ id: 'm', auto: false })] };
+  real(l, {}, R); same([get('lastEntry()'), get('gapDays()')], ['2026-03-14', 1]);
+  real([tx('1', 'expense', 1, '2026-03-01', { created: at('2026-03-14', 0) })]); same(get('lastEntry()'), '2026-03-14');
+  real([tx('1', 'expense', 1, '2026-03-10', { created: 0 }), tx('2', 'expense', 1, '2026-03-09', { created: undefined })]); same(get('lastEntry()'), '2026-03-10', 'ไม่มี created ใช้ date');
+  real(l.slice(1), {}, R); same([get('lastEntry()'), get('gapDays()'), get('gapList()')], [null, null, []]);
+  real([tx('4', 'expense', 1, TODAY, { created: at(TODAY), recurId: 'r' })], {}, R); same(get('lastEntry()'), TODAY, 'จดเองแล้วเลือกทำซ้ำอัตโนมัติ');
+  real([tx('s1', 'expense', 1, TODAY, { created: at(TODAY) }), tx('0123456789abcdef0123', 'expense', 1, TODAY, { created: at('2026-03-12') })], { sample: true }); same(get('lastEntry()'), '2026-03-12', 'ตัวอย่างไม่นับ');
+});
+test('gapDays: นับวันเต็ม และกด “ไม่ได้ใช้เงิน” แล้วเริ่มนับใหม่โดยไม่สร้างรายการ', () => clean(() => {
+  gap('2026-03-11'); same(get('gapDays()'), 4); gap(TODAY); same(get('gapDays()'), 0); gap('2026-03-20'); same(get('gapDays()'), 0, 'นาฬิกาเครื่องอื่นเร็วกว่า');
+  gap('2026-03-11'); same(!!get('nudgeReady()'), true); run('render = () => {}; A.noSpend()'); same([get('gapDays()'), get('nudgeReady()'), get('S.txns.length')], [0, false, 10]);
+  same(onDay('2026-03-19', () => get('[lastCheck(), gapDays(), gapList(), nudgeReady()]')), [TODAY, 4, ['2026-03-16', '2026-03-17', '2026-03-18'], true]);
+}));
+test('gapList: วันที่ขาดไปไม่รวมวันนี้ เรียงเก่าไปใหม่ ไม่เกิน 7 วันล่าสุด', () => {
+  gap('2026-03-11'); same(get('gapList()'), ['2026-03-12', '2026-03-13', '2026-03-14']);
+  gap('2026-02-20'); same(get('gapList()'), ['08', '09', '10', '11', '12', '13', '14'].map(d => '2026-03-' + d)); same(get('nudgeBar()').match(/data-date="[^"]+"/g).length, 7); gap('2026-03-14'); same(get('gapList()'), []);
+});
+test('แถบเตือนไม่ได้จด: ตามค่าที่ตั้ง ปิดวันนี้ เปิดจาก #add ไม่ถึง 10 รายการ และข้อมูลตัวอย่าง', () => clean(() => {
+  const on = () => !!get('nudgeReady()'), set = v => run(`store.set('nudgeDays', ${v})`);
+  gap('2026-03-13'); same(on(), false, 'ค่าเริ่มต้น 3 วัน'); gap('2026-03-12'); same(on(), true); same([0, 2, 3, 5, 7, 99].map(v => (set(v), on())), [false, true, true, false, false, true]); set(null);
+  run("store.set('nudgeOff', today())"); same(on(), false); same(onDay('2026-03-16', on), true, 'พรุ่งนี้เตือนใหม่'); run("store.set('nudgeOff', null)");
+  run('ui.viaAdd = today()'); same(on(), false); run('ui.viaAdd = null');
+  real([tx('g', 'expense', 100, '2026-03-11', { created: at('2026-03-11') }), ...old(8)]); same(on(), false, 'มี 9 รายการ');
+  gap('2026-03-11'); run('S.meta.sample = true'); same(on(), false); run('S.meta.sample = false; DB.memory = true'); same(on(), false); run('DB.memory = false'); same(on(), true);
+}));
+test('แถบบนหน้าภาพรวม: ขึ้นทีละแถบ เตือนไม่ได้จดก่อน แล้วสรุปต้นเดือน', () => clean(() => onDay('2026-03-05', () => {
+  real([...two, ...fill(3)].map(t => ({ ...t, created: at('2026-02-28') }))); const ids = () => get('topBar()').match(/id="[a-z-]+"/g);
+  same(ids(), ['id="nudge-bar"']); run("store.set('nudgeOff', today())"); same(ids(), ['id="recap-bar"']); run("store.set('recapOff', '2026-02-01')"); same(ids(), null);
+})));
+
 // ---------- มีอะไรใหม่ ----------
 test('cmpVer: เทียบเลขรุ่นแบบตัวเลขทีละส่วน', () => {
   for (const [a, b, v] of [['2.9.0', '2.10.0', -1], ['2.19.0', '2.20.0', -1], ['2.20.0', '2.20.0', 0], ['2.20.1', '2.20.0', 1], ['3.0.0', '2.99.9', 1]]) { same(Math.sign(app('cmpVer', a, b)), v, a + ' ' + b); same(Math.sign(app('cmpVer', b, a)) + v, 0); }
