@@ -37,10 +37,15 @@ function makeIcs(items, { alarm = 'before', amounts = false } = {}) {
 // ---------- หน้าจอ ----------
 const icsRecurs = () => S.recurs.map(r => ({ r, d: nextOf(r) })).filter(x => x.d).sort((a, b) => a.d < b.d ? -1 : 1), icsCards = () => cards().filter(w => cardCycle(w));
 const icsBtn = () => icsRecurs().length || icsCards().length ? `<button class="btn left" id="ics-open" data-act="ics">${icon('calendar')}<span class="grow">ส่งเข้าปฏิทินมือถือ</span>${icon('chevron-right')}</button>` : '';
+// iPhone และ iPad เปิดหน้านำเข้าของเครื่องทับแอพทันที แอพสั่งปิดหน้านั้นไม่ได้ และไม่รู้ว่าผู้ใช้กด Add All หรือไม่ จึงบอกวิธีกลับไว้ก่อน และห้ามยืนยันเองว่าเพิ่มแล้ว
+const icsIOS = () => !inClaude() && /^ip/.test(thisPeer());
+const icsDone = (n, ios) => ios ? `ถ้ากด Add All แล้ว ${n} รายการอยู่ในปฏิทินเรียบร้อย` : `บันทึกไฟล์ปฏิทินแล้ว ${n} รายการ เปิดไฟล์เพื่อเพิ่มลงปฏิทิน`;
+// ข้อความรออยู่ใต้หน้าของเครื่อง เริ่มนับเวลาปิดเมื่อผู้ใช้กลับมาแตะแอพ
+const toastWait = msg => { toast(msg); clearTimeout(toast.t); const t = toast.t; document.addEventListener('pointerdown', () => { if (toast.t === t) toast.t = setTimeout(toastEnd, 3800); }, { once: true, capture: true }); };
 A.ics = () => {
-  const l = icsRecurs(), cs = icsCards();
+  const l = icsRecurs(), cs = icsCards(), ios = icsIOS();
   const d = sheet({
-    title: 'ส่งเข้าปฏิทินมือถือ', body: `<form class="frm">${l.length ? `<div class="nc" role="group" aria-label="รายการประจำที่จะส่ง"><h3>รายการประจำ</h3><div>${l.map(({ r, d: n }) => `<label class="tick"><input type="checkbox" data-id="${esc(r.id)}" checked><span class="grow">${esc(`${ICS_VERB[r.type]} ${recName(r)}`)}<small>ทุก${r.every > 1 ? ` ${r.every} ` : ''}${FREQ[r.freq]} · ครั้งถัดไป ${fDate(n)}</small></span></label>`).join('')}</div></div>` : ''}
+    title: 'ส่งเข้าปฏิทินมือถือ', body: `<form class="frm">${ios ? `<div class="nc" id="ics-ios"><h3>หลังกดบันทึก ในหน้าปฏิทินของเครื่อง</h3><ol class="how num"><li>กด <b>Add All</b> (เพิ่มทั้งหมด)</li><li>กด<b>เครื่องหมายถูก</b>มุมซ้ายบน เพื่อกลับมาที่แอพ</li></ol></div>` : ''}${l.length ? `<div class="nc" role="group" aria-label="รายการประจำที่จะส่ง"><h3>รายการประจำ</h3><div>${l.map(({ r, d: n }) => `<label class="tick"><input type="checkbox" data-id="${esc(r.id)}" checked><span class="grow">${esc(`${ICS_VERB[r.type]} ${recName(r)}`)}<small>ทุก${r.every > 1 ? ` ${r.every} ` : ''}${FREQ[r.freq]} · ครั้งถัดไป ${fDate(n)}</small></span></label>`).join('')}</div></div>` : ''}
       ${cs.length ? `<label class="tog"><input type="checkbox" id="ics-card" checked><i></i><span>รวมวันครบกำหนดบัตรเครดิต<small>${cs.map(w => `${esc(w.name)} ครั้งถัดไป ${fDate(cardNext(w))}`).join(' · ')}</small></span></label>` : ''}
       ${field('เตือน', `<select id="ics-alarm">${opts([['before', 'วันก่อนหน้า 9 โมง'], ['morning', 'เช้าวันนั้น 8 โมง'], ['none', 'ไม่เตือน']], 'before')}</select>`)}
       <label class="tog"><input type="checkbox" id="ics-amt"><i></i><span>ใส่ยอดเงินในชื่อ<small>ปิดไว้ก่อน เพราะปฏิทินมักแชร์ให้คนอื่นเห็น${cs.length ? ' บิลบัตรไม่ใส่ยอด เพราะเปลี่ยนทุกเดือน' : ''}</small></span></label>
@@ -48,6 +53,6 @@ A.ics = () => {
     foot: `<button class="btn pri" id="ics-ok">${icon('download')}บันทึกไฟล์ปฏิทิน</button>`,
   });
   const ok = $('#ics-ok', d), items = () => [...$$('[data-id]', d).filter(e => e.checked).map(e => get('recurs', e.dataset.id)), ...($('#ics-card', d)?.checked ? cs : [])];
-  const save = async () => { const a = items(); if (!a.length || ok.disabled) return; ok.disabled = true; try { if (await saveFile(`${APP.id}-recurring.ics`, makeIcs(a, { alarm: $('#ics-alarm', d).value, amounts: $('#ics-amt', d).checked }), 'text/calendar;charset=utf-8')) { d.close(); toast(`บันทึกไฟล์ปฏิทินแล้ว ${a.length} รายการ เปิดไฟล์เพื่อเพิ่มลงปฏิทิน`); } } finally { ok.disabled = !items().length; } };
+  const save = async () => { const a = items(); if (!a.length || ok.disabled) return; ok.disabled = true; try { if (await saveFile(`${APP.id}-recurring.ics`, makeIcs(a, { alarm: $('#ics-alarm', d).value, amounts: $('#ics-amt', d).checked }), 'text/calendar;charset=utf-8')) { d.close(); (ios ? toastWait : toast)(icsDone(a.length, ios)); } } finally { ok.disabled = !items().length; } };
   $('form', d).onchange = () => { ok.disabled = !items().length; }; $('form', d).onsubmit = e => { e.preventDefault(); save(); }; ok.onclick = save;
 };
